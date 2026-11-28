@@ -90,12 +90,13 @@ enum Agents {
     }
 
     /// The built-in agents, then those extensions and JSON plugins add.
-    static var all: [any Agent] { [ClaudeAgent.shared, CodexAgent.shared] + AgentCatalog.all.map(PluginAgent.init) }
+    static var all: [any Agent] { [ClaudeAgent.shared, CodexAgent.shared, AntigravityAgent.shared] + AgentCatalog.all.map(PluginAgent.init) }
 
     static func byID(_ id: String) -> (any Agent)? {
         switch id {
         case ClaudeAgent.id: ClaudeAgent.shared
         case CodexAgent.id: CodexAgent.shared
+        case AntigravityAgent.id: AntigravityAgent.shared
         default: AgentCatalog.definition(id).map(PluginAgent.init)
         }
     }

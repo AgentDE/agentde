@@ -87,7 +87,7 @@ private struct TabChip: View {
 
     var body: some View {
         let active = group.selectedTabID == tab.id
-        let state = store.state(tab.id)
+        let state = store.shownState(tab.id)
         let compact = store.settings.density == .compact
         HStack(spacing: 6) {
             ZStack {
@@ -150,15 +150,17 @@ private struct TabChip: View {
 /// The New tab choices (the tab strip's +, a group's New menu): every agent, then Shell and File Explorer.
 struct NewTabItems: View {
     var groupID: UUID? = nil
+    /// Runs before any choice starts its tab (a collapsed group opens first).
+    var before: () -> Void = {}
     @Environment(Store.self) private var store
 
     private struct Choice: Identifiable { let id: String; let name: String; let symbol: String }
 
     var body: some View {
         ForEach(Agents.all.map { Choice(id: $0.id, name: $0.name, symbol: $0.symbol) }) { agent in
-            Button { store.startTab(agent: agent.id, in: groupID) } label: { Label { Text(agent.name) } icon: { Image.icon(agent.symbol) } }
+            Button { before(); store.startTab(agent: agent.id, in: groupID) } label: { Label { Text(agent.name) } icon: { Image.icon(agent.symbol) } }
         }
-        Button { store.newTab(kind: .shell, in: groupID) } label: { Label("Shell", systemImage: TabKind.shell.symbol) }
-        Button { store.newTab(kind: .files, in: groupID) } label: { Label("File Explorer", systemImage: TabKind.files.symbol) }
+        Button { before(); store.newTab(kind: .shell, in: groupID) } label: { Label("Shell", systemImage: TabKind.shell.symbol) }
+        Button { before(); store.newTab(kind: .files, in: groupID) } label: { Label("File Explorer", systemImage: TabKind.files.symbol) }
     }
 }

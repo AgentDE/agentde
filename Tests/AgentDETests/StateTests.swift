@@ -47,6 +47,78 @@ struct SavedStateTests {
         #expect(store.wantsAttention(store.groups[0].tabs[0]) == false)
     }
 
+    /// An idle tab shows what its agent said the work is doing: blocked reads as needing you, waiting doesn't read
+    /// as done; a working tab shows its own state whatever was said.
+    @Test func anIdleTabShowsItsDeclaredStatus() throws {
+        final class Says: AgentDEExtension {
+            let id = "says", name = "Says"
+            var status: DeclaredStatus?
+            func start(host: AgentDEHost) {}
+            func declaredStatus(_ tab: TabInfo) -> DeclaredStatus? { status }
+        }
+        let says = Says()
+        AgentDEMain.extensions = [says]
+        defer { AgentDEMain.extensions = [] }
+        let tab = UUID()
+        let store = try load(#"{"groups": [{"id": "\#(UUID().uuidString)", "name": "g", "colorIndex": 0, "dir": "/w", "tabs": [{"id": "\#(tab)", "kind": "agent", "agentID": "claude", "cwd": "/w"}]}]}"#)
+        var runtime = TabRuntime()
+        runtime.state = .doneUnseen
+        store.runtime[tab] = runtime
+        #expect(store.shownState(tab) == .doneUnseen)
+        says.status = DeclaredStatus(state: .waiting, note: "training run")
+        #expect(store.shownState(tab) == .none && store.declaredStatus(tab)?.note == "training run")
+        says.status = DeclaredStatus(state: .blocked)
+        #expect(store.shownState(tab) == .needsYou)
+        store.runtime[tab]?.state = .working
+        #expect(store.shownState(tab) == .working && store.declaredStatus(tab) == nil)
+        let now = Date()
+        #expect(DeclaredStatus(state: .waiting, until: now.addingTimeInterval(35 * 60)).label(now: now) == "waiting · 35m")
+        #expect(DeclaredStatus(state: .waiting, until: now.addingTimeInterval(90 * 60)).label(now: now) == "waiting · 1h 30m")
+        #expect(DeclaredStatus(state: .blocked).label(now: now) == "blocked")
+    }
+
+    /// Dragging a tab onto another in the sidebar puts it in that one's place: in its group, or from another group.
+    @Test func aTabDroppedOnAnotherTakesItsPlace() throws {
+        func tab(_ id: String) -> String { #"{"id": "\#(id)", "kind": "shell", "cwd": "/w"}"# }
+        let (a, b, c, d) = (UUID().uuidString, UUID().uuidString, UUID().uuidString, UUID().uuidString)
+        let store = try load(#"{"groups": [{"id": "\#(UUID().uuidString)", "name": "one", "colorIndex": 0, "dir": "/w", "tabs": [\#(tab(a)), \#(tab(b)), \#(tab(c))]}, {"id": "\#(UUID().uuidString)", "name": "two", "colorIndex": 1, "dir": "/w", "tabs": [\#(tab(d))]}]}"#)
+        func order(_ g: Int) -> [String] { store.groups[g].tabs.map(\.id.uuidString) }
+        store.moveTab(UUID(uuidString: a)!, before: UUID(uuidString: c)!)   // down, within the group
+        #expect(order(0) == [b, c, a])
+        store.moveTab(UUID(uuidString: a)!, before: UUID(uuidString: b)!)   // back to the top
+        #expect(order(0) == [a, b, c])
+        store.moveTab(UUID(uuidString: d)!, before: UUID(uuidString: b)!)   // from the other group
+        #expect(order(0) == [a, d, b, c] && order(1).isEmpty)
+    }
+
+    /// A forgotten session stays out of Recent and pins after a reload; files from before have none.
+    @Test func forgottenSessionsStayOutOfRecent() throws {
+        let group = UUID().uuidString
+        let store = try load(#"{"groups": [{"id": "\#(group)", "name": "g", "colorIndex": 0, "dir": "/w", "tabs": [], "pinnedSessions": [{"sessionId": "s1", "name": "old", "cwd": "/w", "lastActive": 0, "agent": "codex"}]}]}"#)
+        #expect(store.forgottenSessions.isEmpty)
+        store.recentSessions = [RecentSession(sessionId: "s1", name: "old", cwd: "/w", lastActive: Date(), agent: "codex"),
+                                RecentSession(sessionId: "s2", name: "new", cwd: "/w", lastActive: Date(), agent: "codex")]
+        #expect(store.pinnedSessions(for: store.groups[0]).map(\.sessionId) == ["s1"])
+        store.forget("s1")
+        #expect(store.recentSessions(for: store.groups[0]).map(\.sessionId) == ["s2"])
+        #expect(store.pinnedSessions(for: store.groups[0]).isEmpty)
+        #expect(store.save())
+        let reloaded = try load(String(contentsOf: dir.appendingPathComponent("state.json"), encoding: .utf8))
+        #expect(reloaded.forgottenSessions == ["s1"])
+    }
+
+    /// A closed tab's name sticks to its session: Recent shows it instead of the agent's own title, after a reload too.
+    @Test func recentShowsTheNameYouGaveTheTab() throws {
+        let group = UUID().uuidString, tab = UUID().uuidString
+        let store = try load(#"{"groups": [{"id": "\#(group)", "name": "g", "colorIndex": 0, "dir": "/w", "tabs": [{"id": "\#(tab)", "kind": "agent", "agentID": "codex", "cwd": "/w", "agentSession": "s1", "customTitle": "devenv_codex"}]}]}"#)
+        store.closeTab(UUID(uuidString: tab)!, confirmIfBusy: false)
+        store.recentSessions = [RecentSession(sessionId: "s1", name: "Join devenv/agentde workstream", cwd: "/w", lastActive: Date(), agent: "codex")]
+        #expect(store.recentSessions(for: store.groups[0]).map(\.name) == ["devenv_codex"])
+        #expect(store.save())
+        let reloaded = try load(String(contentsOf: dir.appendingPathComponent("state.json"), encoding: .utf8))
+        #expect(reloaded.sessionTitles["s1"] == "devenv_codex")
+    }
+
     /// (Here, in the serialized suite: it sets the global extension list.) A plugin's agent shows in the catalog, and its tabs run its command; an unknown id runs nothing.
     @Test func addedAgentsRunTheirCommand() throws {
         final class Agents: AgentDEExtension {

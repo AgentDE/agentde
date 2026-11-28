@@ -247,3 +247,37 @@ extension AgentInput {
         return AgentInput.hasDraft(rows: rows, prompt: prompt)
     }
 }
+
+/// An agent that runs in the tab but doesn't reach AgentDE (`AgentHealth`): a small amber chip beside the chat's
+/// tools, which says why and what fixes it.
+struct AgentProblemChip: View {
+    let problem: AgentHealth.Problem
+    @State private var open = false
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10, weight: .semibold))
+                Text(problem.title).font(.system(size: 11, weight: .medium)).fixedSize()
+            }
+            .foregroundStyle(Theme.needsYou)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(Capsule().fill(Color(nsColor: theme.terminalBackground).opacity(0.92)))
+            .overlay(Capsule().stroke(Theme.needsYou.opacity(0.6), lineWidth: 0.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(problem.title).font(.system(size: 12.5, weight: .semibold))
+                Text(problem.detail).font(.system(size: 12)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .padding(12)
+            .frame(width: 300, alignment: .leading)
+        }
+    }
+}

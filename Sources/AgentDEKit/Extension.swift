@@ -35,6 +35,9 @@ public protocol AgentDEExtension: AnyObject {
     /// Whether a tab wants the user's attention without its agent being stopped (an open question, say):
     /// the tab gets a soft ring.
     func wantsAttention(_ tab: TabInfo) -> Bool
+    /// What a tab's agent said its work is doing (waiting on a run, blocked, done), shown while the agent is idle:
+    /// nil when it said nothing that's still current.
+    func declaredStatus(_ tab: TabInfo) -> DeclaredStatus?
 
     // MARK: UI slots
 
@@ -81,6 +84,7 @@ public extension AgentDEExtension {
     func backgroundSessionOpened(_ tab: TabInfo, session: String?, forkParent: String?) {}
     func tabForked(_ tab: TabInfo, from parent: TabInfo) {}
     func wantsAttention(_ tab: TabInfo) -> Bool { false }
+    func declaredStatus(_ tab: TabInfo) -> DeclaredStatus? { nil }
     func sidePanelTabs(for tab: TabInfo) -> [SidePanelTab] { [] }
     func sidebarFooter() -> AnyView? { nil }
     func statusBarItem() -> AnyView? { nil }
@@ -140,10 +144,14 @@ public protocol AgentDEHost: AnyObject {
     func showProblem(_ message: String, _ detail: String)
     /// The app's folder under `~/.config` (state, logs, extension files).
     var configDirectory: URL { get }
+    /// The tab whose shell runs process `pid` (directly or further down), if any: how an extension tells which tab
+    /// an agent's helper process (an MCP server, a hook) belongs to.
+    func tab(owningProcess pid: pid_t) -> UUID?
 }
 
 public extension AgentDEHost {
     func viewerLastOpened(_ item: String) -> Date? { nil }
+    func tab(owningProcess pid: pid_t) -> UUID? { nil }
 
     /// An extension's saved settings, decoded, or `fallback`.
     func settings<T: Decodable>(_ type: T.Type, for ext: AgentDEExtension, fallback: T) -> T {
@@ -174,9 +182,14 @@ public struct TabInfo: Identifiable, Equatable {
     public var state: AgentState
     /// What its viewer shows: a file path or a link.
     public var viewerItem: String?
+    /// When it was last selected, or its agent last worked or waited.
+    public var lastActive: Date?
+    /// When its agent's latest turn began (it last went from idle to working); nil before any turn this run.
+    public var turnStartedAt: Date?
 
     public init(id: UUID, groupID: UUID, kind: TabKind, agentID: String? = nil, folder: String, groupFolder: String,
-                title: String, agentSession: String?, agentPresent: Bool, state: AgentState, viewerItem: String? = nil) {
+                title: String, agentSession: String?, agentPresent: Bool, state: AgentState, viewerItem: String? = nil,
+                lastActive: Date? = nil, turnStartedAt: Date? = nil) {
         self.id = id
         self.groupID = groupID
         self.kind = kind
@@ -188,6 +201,8 @@ public struct TabInfo: Identifiable, Equatable {
         self.agentPresent = agentPresent
         self.state = state
         self.viewerItem = viewerItem
+        self.lastActive = lastActive
+        self.turnStartedAt = turnStartedAt
     }
 
     /// Agent tabs, and other tabs while an agent runs in them.
@@ -213,11 +228,14 @@ public struct SidePanelTab: Identifiable {
     public var title: String
     public var symbol: String
     public var view: AnyView
-    public init(id: String, title: String, symbol: String, view: AnyView) {
+    /// After the core's tabs (Files, Changes) rather than before them.
+    public var trailing: Bool
+    public init(id: String, title: String, symbol: String, view: AnyView, trailing: Bool = false) {
         self.id = id
         self.title = title
         self.symbol = symbol
         self.view = view
+        self.trailing = trailing
     }
 }
 
@@ -324,4 +342,37 @@ public protocol TicketProvider: AnyObject {
     func lookUp(_ identifiers: [String], completion: @escaping ([TicketInfo]) -> Void)
     /// The user's own open tickets, for picking one to link.
     func myTickets(completion: @escaping ([TicketInfo]) -> Void)
+}
+
+/// What an agent said its work is doing, beyond what the app sees for itself (a turn running, a permission
+/// prompt): waiting on something that runs on its own, blocked, or done. The app shows it while the agent is idle.
+public struct DeclaredStatus: Equatable, Sendable {
+    public enum State: String, Equatable, Sendable { case waiting, blocked, done }
+    public var state: State
+    /// A few words: what it waits for, what blocks it, what's done.
+    public var note: String?
+    /// When the wait should end (waiting only).
+    public var until: Date?
+    /// Whether this tab's agent said it (the workstream's other agents' tabs show it too, but only the one that
+    /// said it has its notifications changed).
+    public var saidHere: Bool
+
+    public init(state: State, note: String? = nil, until: Date? = nil, saidHere: Bool = true) {
+        self.state = state
+        self.note = note
+        self.until = until
+        self.saidHere = saidHere
+    }
+
+    /// "waiting · 35m", "blocked", "done": the short label beside the tab's name.
+    public func label(now: Date = Date()) -> String {
+        switch state {
+        case .waiting:
+            guard let until else { return "waiting" }
+            let minutes = Int((until.timeIntervalSince(now) / 60).rounded(.up))
+            return minutes >= 60 ? "waiting · \(minutes / 60)h\(minutes % 60 > 0 ? " \(minutes % 60)m" : "")" : "waiting · \(max(minutes, 1))m"
+        case .blocked: return "blocked"
+        case .done: return "done"
+        }
+    }
 }

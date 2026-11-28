@@ -87,6 +87,10 @@ final class AgentMonitor {
     /// monitor never waits on the main thread (which can be busy drawing terminals).
     private struct Inputs {
         var shellPids: [pid_t: UUID] = [:]
+        /// Tabs whose agent reports through its own hooks (not Claude): its id and executable's name.
+        var hookAgents: [UUID: (id: String, executable: String)] = [:]
+        /// When you last sent a prompt in each of those tabs.
+        var prompts: [UUID: Date] = [:]
         var showRecent = false
         var recentDays = 14.0
         var showCodex = false
@@ -102,6 +106,8 @@ final class AgentMonitor {
     private var ownersFor: [pid_t: UUID] = [:]
     /// Versions read from processes' executables, for registry entries without one.
     private var versionsByPid: [pid_t: String] = [:]
+    /// Codex reviews permission requests itself before asking (`CodexAgent.autoReview`), checked every 30 s.
+    private var codexAutoReview = false
 
     init(store: Store) {
         self.store = store
@@ -109,7 +115,16 @@ final class AgentMonitor {
 
     /// Main thread only.
     private func refreshInputs(from store: Store) {
-        inputs = Inputs(shellPids: store.terminals.shellPids, showRecent: store.settings.showRecentSessions,
+        var hookAgents: [UUID: (id: String, executable: String)] = [:]
+        for tab in store.groups.flatMap(\.tabs) where tab.kind == .agent {
+            guard let agent = Agents.of(tab), agent.definition.id != ClaudeAgent.id,
+                  let word = agent.definition.command.split(separator: " ").first else { continue }
+            hookAgents[tab.id] = (agent.definition.id, (String(word) as NSString).lastPathComponent)
+        }
+        let prompts = Dictionary(uniqueKeysWithValues: hookAgents.keys.compactMap { id in
+            store.terminals.session(id)?.lastSubmitAt.map { (id, $0) }
+        })
+        inputs = Inputs(shellPids: store.terminals.shellPids, hookAgents: hookAgents, prompts: prompts, showRecent: store.settings.showRecentSessions,
                         recentDays: store.settings.recentSessionDays, showCodex: store.settings.showCodexSessions)
     }
 
@@ -151,15 +166,20 @@ final class AgentMonitor {
         }
         // Agents that report through their own hooks (`HookStatus`): counted only while the reporting pid runs
         // inside that tab, and never over what Claude's registry says for it.
+        if ticks % 30 == 1 { codexAutoReview = CodexAgent.autoReview() }
         for (tab, report) in HookStatus.read() where matches[tab] == nil {
             let owner = owners[report.pid] ?? owningTab(of: report.pid, shellPids: shellPids)
             owners.updateValue(owner, forKey: report.pid)
             livePids.insert(report.pid)
             guard owner == tab else { continue }
-            matches[tab] = ClaudeSessionEntry(pid: report.pid, sessionId: report.session, name: nil, status: report.registryStatus,
+            let settle: TimeInterval = inputs.hookAgents[tab]?.id == CodexAgent.id && codexAutoReview ? 20 : 0
+            matches[tab] = ClaudeSessionEntry(pid: report.pid, sessionId: report.session, name: nil,
+                                              status: HookStatus.status(of: report, settle: settle),
                                               cwd: nil, kind: nil, jobId: nil, waitingFor: report.detail, spare: nil, version: nil,
                                               fromHook: true)
         }
+        // Every 10 s: agents that run in their tab but whose hooks don't reach AgentDE (`AgentHealth`).
+        let problems = ticks % 10 == 5 ? Self.agentProblems(inputs: inputs, reporting: Set(matches.keys)) : nil
         owners = owners.filter { livePids.contains($0.key) }
         versionsByPid = versionsByPid.filter { livePids.contains($0.key) }
         let openRequests = OpenInViewer.pending()
@@ -179,10 +199,11 @@ final class AgentMonitor {
         let wantRecent = inputs.showRecent && ticks % 30 == 1
         if (wantInstalled || wantRecent), !scanning {
             scanning = true
-            let days = inputs.recentDays, codex = inputs.showCodex
+            let days = inputs.recentDays, codex = inputs.showCodex, firstTick = ticks == 1
             let scanners = sessionScanners.filter { codex || $0.agent != CodexAgent.id }.map(\.scanner)
             scanQueue.async { [weak self] in
                 let installed = wantInstalled ? ClaudeVersion.installed() : nil
+                if firstTick { CodexAgent.checkNoDaemon() }
                 let recent = wantRecent
                     ? scanners.flatMap { $0.scan(days: days) }.sorted { $0.lastActive > $1.lastActive }
                     : nil
@@ -215,9 +236,41 @@ final class AgentMonitor {
                 }
             }
             store.applyClaudeSessions(matches, jobs: jobs, trackedTabs: Set(shellPids.values))
+            if let problems, problems != store.agentProblems {
+                for (tab, problem) in problems where store.agentProblems[tab] != problem {
+                    DebugLog.log("tab \(tab.uuidString.prefix(8)) agent problem: \(problem.title)", "agent")
+                }
+                store.agentProblems = problems
+            }
             store.updateLiveSessions(liveIds)
             self?.refreshInputs(from: store)
         }
+    }
+
+    /// For each tab running a hook-reporting agent: its agent process (the oldest one named like its command, on
+    /// the tab's terminal) and what's wrong if its hooks aren't reporting.
+    private static func agentProblems(inputs: Inputs, reporting: Set<UUID>) -> [UUID: AgentHealth.Problem] {
+        guard !inputs.hookAgents.isEmpty else { return [:] }
+        let processes = ProcessTree.snapshot()
+        var problems: [UUID: AgentHealth.Problem] = [:]
+        var registered: [String: Bool?] = [:]
+        for (shell, tab) in inputs.shellPids {
+            guard let agent = inputs.hookAgents[tab], !reporting.contains(tab) else { continue }
+            let started = ProcessTree.descendants(of: shell, in: processes)
+                .filter { processes[$0]?.name == agent.executable }
+                .compactMap { pid in ProcessTree.startTime(pid).map { (pid, $0) } }
+                .min { $0.1 < $1.1 }
+            guard let (pid, start) = started else { continue }
+            let file = AgentHealth.hooksFile(agent: agent.id)
+            let isRegistered = file.map { f in registered[f] ?? { let r = AgentHealth.registered(f); registered[f] = r; return r }() } ?? nil
+            let prompt = inputs.prompts[tab].flatMap { $0 > start ? Date().timeIntervalSince($0) : nil }
+            if let problem = AgentHealth.problem(agent: agent.id, arguments: ProcessTree.arguments(of: pid),
+                                                 age: Date().timeIntervalSince(start), sincePrompt: prompt, reporting: false, hooksFile: file,
+                                                 hooksRegistered: isRegistered, noDaemonSupported: CodexAgent.noDaemon) {
+                problems[tab] = problem
+            }
+        }
+        return problems
     }
 
     private func resolve(_ job: String) {
@@ -254,20 +307,6 @@ final class AgentMonitor {
     }
 
     private func owningTab(of pid: pid_t, shellPids: [pid_t: UUID]) -> UUID? {
-        var current = pid
-        for _ in 0..<12 {
-            if let tab = shellPids[current] { return tab }
-            guard let parent = parentPid(current), parent > 1 else { return nil }
-            current = parent
-        }
-        return nil
-    }
-
-    private func parentPid(_ pid: pid_t) -> pid_t? {
-        var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.stride
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
-        return info.kp_eproc.e_ppid
+        ProcessTree.owner(of: pid, shells: shellPids)
     }
 }

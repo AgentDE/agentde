@@ -99,10 +99,13 @@ struct RecentCodexTests {
 
     @Test func codexTabsResumeTheirThread() {
         var tab = TabModel.agent("codex", cwd: "/tmp")
-        #expect(TerminalSession.agentCommand(for: tab) == "codex")
+        #expect(TerminalSession.agentCommand(for: tab) == CodexAgent.command(session: nil, noDaemon: CodexAgent.noDaemon))
         tab.agentSession = "01a13b8a-b9ad-7640-b3a2-21b7f2b944a9"
-        #expect(TerminalSession.agentCommand(for: tab) == "codex resume 01a13b8a-b9ad-7640-b3a2-21b7f2b944a9")
+        #expect(TerminalSession.agentCommand(for: tab) == CodexAgent.command(session: "01a13b8a-b9ad-7640-b3a2-21b7f2b944a9", noDaemon: CodexAgent.noDaemon))
+        // In the tab, not Codex's shared background server (which starts MCP servers and hooks outside it).
+        #expect(CodexAgent.command(session: "01a13b8a-b9ad-7640-b3a2-21b7f2b944a9", noDaemon: true) == "codex resume 01a13b8a-b9ad-7640-b3a2-21b7f2b944a9 --no-daemon")
+        #expect(CodexAgent.command(session: nil, noDaemon: false) == "codex")
         tab.agentSession = "x; rm -rf ~"
-        #expect(TerminalSession.agentCommand(for: tab) == "codex")
+        #expect(TerminalSession.agentCommand(for: tab) == CodexAgent.command(session: nil, noDaemon: CodexAgent.noDaemon))
     }
 }

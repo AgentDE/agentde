@@ -27,7 +27,7 @@ struct CommandPalette: View {
                 let asking = store.wantsAttention(tab)
                 let waiting = store.runtime[tab.id]?.waitingFor.map { " · " + Notifier.describeWaiting($0) } ?? (asking ? " · a question for you" : "")
                 all.append(PaletteItem(id: tab.id.uuidString, title: store.title(for: tab), subtitle: group.name + waiting,
-                                       symbol: store.icon(for: tab), color: color, state: store.state(tab.id), asking: asking) {
+                                       symbol: store.icon(for: tab), color: color, state: store.shownState(tab.id), asking: asking) {
                     store.selectTab(tab.id)
                 })
             }

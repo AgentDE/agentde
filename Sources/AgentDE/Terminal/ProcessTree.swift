@@ -2,7 +2,12 @@ import Foundation
 
 /// Process-table helpers for owning and cleaning up what tabs launch.
 enum ProcessTree {
-    struct Info { var parent: pid_t; var terminal: dev_t }
+    struct Info {
+        var parent: pid_t
+        var terminal: dev_t
+        /// The executable's short name (`p_comm`, at most 16 characters).
+        var name: String = ""
+    }
 
     /// Every process with its parent and controlling terminal, from one `sysctl(KERN_PROC_ALL)` snapshot.
     static func snapshot() -> [pid_t: Info] {
@@ -14,12 +19,60 @@ enum ProcessTree {
         guard sysctl(&mib, 4, &procs, &size, nil, 0) == 0 else { return [:] }
         var map: [pid_t: Info] = [:]
         for p in procs.prefix(size / MemoryLayout<kinfo_proc>.stride) {
-            map[p.kp_proc.p_pid] = Info(parent: p.kp_eproc.e_ppid, terminal: p.kp_eproc.e_tdev)
+            var comm = p.kp_proc.p_comm
+            let name = withUnsafeBytes(of: &comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            map[p.kp_proc.p_pid] = Info(parent: p.kp_eproc.e_ppid, terminal: p.kp_eproc.e_tdev, name: name)
         }
         return map
     }
 
     static func parents() -> [pid_t: pid_t] { snapshot().mapValues(\.parent) }
+
+    /// The tab whose shell `pid` runs under: `pid` itself or one of its ancestors (at most 12 up) is a tab's shell.
+    static func owner(of pid: pid_t, shells: [pid_t: UUID], parent: (pid_t) -> pid_t? = ProcessTree.parent) -> UUID? {
+        var current = pid
+        for _ in 0..<12 {
+            if let tab = shells[current] { return tab }
+            guard let up = parent(current), up > 1 else { return nil }
+            current = up
+        }
+        return nil
+    }
+
+    /// A process's arguments (`KERN_PROCARGS2`), the executable's name first; nil when they can't be read.
+    static func arguments(of pid: pid_t) -> [String]? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
+        return parseProcArgs(Array(buffer.prefix(size)))
+    }
+
+    /// `KERN_PROCARGS2`'s layout: argc, the executable's path, padding NULs, then argc NUL-terminated arguments.
+    static func parseProcArgs(_ bytes: [UInt8]) -> [String]? {
+        guard bytes.count > 4 else { return nil }
+        let argc = Int(bytes.withUnsafeBytes { $0.load(as: Int32.self) })
+        var i = 4
+        while i < bytes.count, bytes[i] != 0 { i += 1 }   // the executable's path
+        while i < bytes.count, bytes[i] == 0 { i += 1 }
+        var args: [String] = []
+        while args.count < argc, i < bytes.count {
+            let start = i
+            while i < bytes.count, bytes[i] != 0 { i += 1 }
+            args.append(String(decoding: bytes[start..<i], as: UTF8.self))
+            i += 1
+        }
+        return args
+    }
+
+    static func parent(_ pid: pid_t) -> pid_t? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        return info.kp_eproc.e_ppid
+    }
 
     /// Descendants of `root` that share its controlling terminal, deepest first: what closing a terminal
     /// window ends. Detached daemons started from the tab, such as Claude's background-session daemon, and

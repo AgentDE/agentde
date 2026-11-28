@@ -22,7 +22,7 @@ make register-workstream YES=1  # ...and makes those changes
 
 The first build clones the extensions in `extensions.json` next to this repo (see [Extensions](#extensions)).
 
-**Registering workstreams** adds the `workstream` MCP server, an allow rule for its tools, and its hooks to Claude Code (`~/.claude/settings.json`, backed up first) and Codex (`~/.codex/config.toml`). It does nothing outside AgentDE tabs. Run it again after moving the app; `--uninstall --yes` takes it back.
+**Registering workstreams** adds the `workstream` MCP server, an allow rule for its tools, and its hooks to Claude Code (`~/.claude/settings.json`, backed up first), Codex (`~/.codex/config.toml`) and, when it's installed, Antigravity CLI (`~/.gemini/config/mcp_config.json`). It does nothing outside AgentDE tabs. When the app bundles `agentde-msg`, it registers that too: an MCP server, allow rule and PostToolUse hook through which agents in different tabs message each other, whatever agent they run (see agentde-msg's README). Run it again after moving the app; `--uninstall --yes` takes it back.
 
 **Releasing** (maintainers): `scripts/release.sh` builds the universal app, signs it with your "Developer ID Application" certificate (hardened runtime, `scripts/release.entitlements`), has Apple notarize it (credentials saved once with `xcrun notarytool store-credentials agentde`), staples the ticket, and writes `dist/AgentDE-<version>.zip` and its SHA-256 for the release and the Homebrew cask.
 
@@ -32,7 +32,7 @@ Open AgentDE like any app, or run `agentde` from any terminal (the command is in
 |---|---|
 | macOS 14 or later | To run the app |
 | macOS 15.6 or later, with Xcode Command Line Tools 26 or newer | To build it: the build uses their macOS 26 SDK. `xcode-select --install`, or Software Update; full Xcode isn't needed |
-| `claude` on your login shell's `PATH` | For Claude tabs; `codex` for Codex tabs |
+| `claude` on your login shell's `PATH` | For Claude tabs; `codex` for Codex tabs, `agy` for Antigravity tabs |
 
 **Why `make signing`.** macOS ties privacy permissions (Documents, Downloads, Desktop and so on) to an app's code signature, and terminals inherit AgentDE's. An ad hoc signature changes with every build, so macOS would ask again after each install. `make signing` creates a self-signed identity, "AgentDE Local Signing", in your login keychain, usable only for code signing; builds use it automatically. `scripts/setup-signing.sh --remove` deletes it.
 
@@ -51,14 +51,14 @@ Open AgentDE like any app, or run `agentde` from any terminal (the command is in
 | Step | Removes |
 |---|---|
 | Close every tab, or `pkill agentde-pty` (ends every tab's shell and agent) | The running tabs |
-| `scripts/register-workstream.sh --uninstall --yes` | The workstream MCP server, allow rule, hooks and status-line wrapper from Claude Code and Codex |
+| `scripts/register-workstream.sh --uninstall --yes` | The workstream MCP server, allow rule, hooks and status-line wrapper from Claude Code, Codex and Antigravity |
 | `scripts/setup-signing.sh --remove` | The signing identity |
 | `make uninstall` | The app and the `agentde` command |
 | Delete `~/.config/agentde`, `~/.config/workstreams`, `~/Library/Logs/AgentDE`, `~/Library/Caches/workstreams` | Saved state, workstreams, logs and caches |
 
 ## The basics
 
-**Groups.** A group has a name, a color and a folder. New tabs in the group open in that folder. Create one with ⌘⇧N or **+ New group** in the sidebar. Double-click a group to rename it. Hover it and click **+** to start a new tab in it (the kind ⌘T starts, set in Settings → Terminal). Right-click it to open a new tab of any kind (plus anything extensions add to **New**), change its color, set its startup command, collapse it, reveal its folder or delete it.
+**Groups.** A group has a name, a color and a folder. New tabs in the group open in that folder. Create one with ⌘⇧N or **+ New group** in the sidebar. Double-click a group to rename it. Hover it and click **+** to pick the kind of tab to start in it (⌘T starts the default, set in Settings → Terminal). Right-click it for the same choices (plus anything extensions add to **New**), change its color, set its startup command, collapse it, reveal its folder or delete it.
 
 **Tabs.** A tab is a terminal running one of these:
 
@@ -67,9 +67,10 @@ Open AgentDE like any app, or run `agentde` from any terminal (the command is in
 | Claude | `claude` (drops to your shell when Claude exits) | ⌘T |
 | Shell | your login shell | ⌘⇧T |
 | Codex | `codex` (drops to your shell when Codex exits) | ⌘⌥T |
+| Antigravity | `agy` (Google's Antigravity CLI; drops to your shell when it exits) | File → New Antigravity Tab |
 | Files | The File Explorer: a folder tree with previews | ⌘⇧E |
 
-The **+** after the last tab opens a new tab of any kind. Closing a tab's process (`exit`, or quitting Claude and then the shell) closes the tab. A Claude tab is named after its Claude session; rename it with ⌘R or a double-click (on the tab or its sidebar row): the name is edited in the sidebar, which shows and opens the tab's group if needed. Starting Claude in a shell tab turns it into a Claude tab.
+The **+** after the last tab opens a new tab of any kind. Closing a tab's process (`exit`, or quitting Claude and then the shell) closes the tab. A Claude tab is named after its Claude session; rename it with ⌘R or a double-click (on the tab or its sidebar row): the name is edited in the sidebar, which shows and opens the tab's group if needed. Starting Claude in a shell tab turns it into a Claude tab. An Antigravity tab reopens its conversation after a restart (`agy --conversation <id>`); a new one learns the id from Antigravity's hooks (below).
 
 **The sidebar** lists every group with its tabs. Click the chevron to collapse or expand a group; ⌥-click to do all of them. Collapsing is saved, and collapsed groups show status dots next to the name. Hover over a tab's row for its ✕, which closes it as ⌘W does.
 
@@ -95,7 +96,7 @@ The **viewer** shows Markdown as a document, local HTML, PDFs, images, video and
 
 **Paths:** relative paths are found in the tab's folder, then the group's. A `:line` or `:line:col` suffix (`handler/model_selectors.py:33`) opens the file at that line, highlighted. Punctuation right after a path is ignored. A bare file name with a common extension (`fig_hours.png`, `report.pdf`) is a link too. A partial path relative to some other folder (`tmp/rail/handoff.html`) is found in the tab's agent transcript, which has the full path of files the agent wrote or read. A path written from a subfolder, or a bare file name, is otherwise found with a Spotlight search of the tab's and group's folders, or, when Spotlight has nothing (it skips hidden folders like `.claude`), by looking through them; if several match, the most recently changed opens. AgentDE sets `FORCE_HYPERLINK=1`, so Claude Code prints its paths as proper links.
 
-**Side panel.** Beside a tab's chat, with a tab for each thing it shows: **Workstream** (from the Workstreams extension), **Files** (the tab folder's tree; click a file to see it in the viewer) and **Changes** (the repository's uncommitted changes with lines added and removed, then the last 30 commits; click one to see its diff in the viewer). Changes is read-only: committing and pushing are your agent's job. It refreshes when the agent's status changes, or with ↻. Layout → Side Panel (⌥⌘I) hides or shows it for the tab; it shows by default when an extension adds a tab to it.
+**Side panel.** Beside a tab's chat, with a tab for each thing it shows: **Workstream** (from the Workstreams extension; a tab has none until you **Start one** or **Join…** one there, or its agent does with `manage_workstreams`), **Files** (the tab folder's tree; click a file to see it in the viewer) and **Changes** (the repository's uncommitted changes with lines added and removed, then the last 30 commits; click one to see its diff in the viewer). Changes is read-only: committing and pushing are your agent's job. It refreshes when the agent's status changes, or with ↻. Layout → Side Panel (⌥⌘I) hides or shows it for the tab; it shows by default when an extension adds a tab to it.
 
 **Side by side.** Drag a tab (from the tab strip, the sidebar or a pane's header) onto the chat: the edge nearest the pointer lights up, and dropping shows the tab there, left, right, above or below. Or right-click a tab → Show on the Right / Show Below, or Layout → Split Right (⌘D) / Split Down (⌥⌘D), which bring in the tab you used most recently that isn't showing. Dragging a pane's header onto another pane moves it. Split again to make more panes, tmux style, and drag a divider to resize. The active pane has the group's color on top; the tab strip and side panel act on it. Click a pane or press ⌥⌘← / ⌥⌘→ to move between panes. Choosing a tab that isn't showing puts it in the active pane. A pane's ✕ (⌥⌘W) takes it out of the split; the tab stays open. Layout → Unsplit goes back to one tab. Each group keeps its own layout.
 
@@ -107,6 +108,7 @@ An **extension** is a Swift package, built into the app, that adds features thro
 |---|---|---|
 | Widgets | `agentde-widgets` | The sidebar widget spot and its menu, the Calendar widget, JSON plugins' widgets |
 | Workstreams | `agentde-workstreams` | The workstream panel beside each agent's chat, New → Workstream… (a git worktree per piece of work), the Usage widget, Claude's 5-hour and 7-day limits in the status bar; bundles the `workstream` MCP server from `workstream-mcp` |
+| Messages | `agentde-msg` | Messages between the agents in different tabs, whatever agent they run, and a Messages tab in each agent tab's side panel; bundles the `agentde-msg` MCP server |
 | Linear | `agentde-linear` | Linear ticket lookups for workstreams, and the Linear widget |
 
 Each repo's README has its features and settings.
@@ -117,6 +119,7 @@ Each repo's README has its features and settings.
 agentde/                (this repo)
 agentde-widgets/
 agentde-workstreams/
+agentde-msg/
 agentde-linear/
 workstream-mcp/         (used by agentde-workstreams)
 ```
@@ -151,7 +154,7 @@ The selected file is remembered across relaunches.
 **The sidebar's box (⌘K) is the quick way:** type and the sidebar narrows to the groups, tabs and Recent or Older sessions whose names match (including sessions that ran in a worktree or subfolder of a group's folder, listed under the group whose folder is the closest match), then lists the conversations (open tabs and Recent) that mention every word, with the line. Return opens the first match; Esc clears the box. It reads the same index as ⌘⇧F below.
 
 **⌘⇧F searches across your sessions.** It covers every open tab:
-- **Claude and Codex tabs:** the session's whole conversation (your prompts and the agent's replies), including history that scrolled out of the terminal or was compacted away. Tool output isn't searched for words, but a file path or link (no spaces, with a `/`) is: it finds the sessions that wrote, read, opened or published it in a tool call, in any of the forms a link rule knows (an artifact's view and raw links). A Codex tab needs its thread id, which a resumed tab has and a new one gets from the status hook (`make register-agent-status`).
+- **Claude, Codex and Antigravity tabs:** the session's whole conversation (your prompts and the agent's replies), including history that scrolled out of the terminal or was compacted away. Tool output isn't searched for words, but a file path or link (no spaces, with a `/`) is: it finds the sessions that wrote, read, opened or published it in a tool call, in any of the forms a link rule knows (an artifact's view and raw links). A Codex tab needs its thread id, which a resumed tab has and a new one gets from the status hook (`make register-agent-status`).
 - **Shell tabs:** the terminal's scrollback.
 
 Tick **Include recent sessions** to also search each group's Recent list, Claude and Codex.
@@ -166,6 +169,8 @@ Under each group's tabs, a faded **Recent** list shows the named sessions you st
 
 - **Only yours, only named.** Claude sessions count if you started them from the CLI or the desktop app and gave them a title (`/rename`, or the desktop app's), or Claude Code named a background session. Codex threads count if you started and named them in the Codex CLI or desktop app. SDK runs, forks, `codex exec` runs, sub-agent threads and sessions already open in a tab are left out.
 - **Telling them apart.** Codex sessions show the Codex icon. A Claude session live in another terminal shows a radio-waves icon, and AgentDE asks before opening a second copy. Right-click one of those running sessions → **Stop Agent** to stop it without opening it (it asks first; the conversation is kept).
+- **Names.** A session shows under the name you gave its tab (when you named it), not the agent's own title; resuming it gives the tab that name back.
+- **Forgetting one.** Right-click a session → **Forget**, or an open agent tab → **Close & Forget**, to leave it out of Recent, Older, pins and search for good (the agent's own files stay, so its own resume still finds it). **Reopen Closed Tab** undoes Close & Forget.
 - **Hiding it.** Click **Recent** to fold the list (remembered per group), right-click the group → **Hide recent sessions**, or turn it off in Settings → Terminal, where you can also leave Codex out and change the number of days.
 - **Older.** **Older** unfolds the group's named sessions from before that (as far back as Claude and Codex keep transcripts: Claude Code deletes them after 30 days unless `cleanupPeriodDays` in `~/.claude/settings.json` says otherwise). It shows under any group that has older sessions, with their count, even when Recent is empty; they're scanned in the background shortly after launch.
 - **Pinned.** Right-click a session, or an open Claude or Codex tab, → **Pin to Top**. A pinned tab moves to the top of its group with a pin; once closed, its session stays at the top of the group's session list, whatever its age. Right-click → **Unpin** to take it back. Pins are saved with the group.
@@ -190,7 +195,7 @@ Tabs run a normal interactive login zsh with your dotfiles. The startup command 
 
 A fork is an independent tab: renaming or closing either one doesn't affect the other. With the Workstreams extension, either way gives the fork a workstream of its own, starting with a copy of its parent's overview, rules and memory.
 
-**Agent tools.** A faint row in an agent tab's top-right corner, clear when the pointer is over it. Each agent brings its own (`tools` in its definition, see [EXTENDING](EXTENDING.md#json-plugins)). Claude: **Rewind** (Esc Esc, ⌥⌘Z), **Compact** (`/compact`), **Fork** (⌥⌘F) and **Restart** (keeps the session; the tab is covered with "Restarting Claude" and a progress bar until the new Claude is back, up to 25 seconds). Codex: **Rewind** (Esc Esc, to edit an earlier message) and **Compact**. Each tool does what typing it would, so it works whenever the agent is there, mid-turn too: Compact is queued like a typed `/compact`, and Rewind's Esc Esc first stops the turn. With a draft in Claude's input, Compact sets it aside (Claude's Ctrl+S stash), runs, and Claude puts the draft back; Rewind, and other agents' tools, leave a draft alone and say so (Esc Esc would erase it, and a command would be appended to it). Turn the row off in Settings → Terminal; the keys, the **Agent** menu and the tab's right-click menu still work.
+**Agent tools.** A faint row in an agent tab's top-right corner, clear when the pointer is over it. Each agent brings its own (`tools` in its definition, see [EXTENDING](EXTENDING.md#json-plugins)). Claude: **Rewind** (Esc Esc, ⌥⌘Z), **Compact** (`/compact`), **Fork** (⌥⌘F) and **Restart** (keeps the session; the tab is covered with "Restarting Claude" and a progress bar until the new Claude is back, up to 25 seconds). Codex: **Rewind** (Esc Esc, to edit an earlier message) and **Compact**. Antigravity: **Rewind** (`/rewind`) and **Compact** (`/compact`). Each tool does what typing it would, so it works whenever the agent is there, mid-turn too: Compact is queued like a typed `/compact`, and Rewind's Esc Esc first stops the turn. With a draft in Claude's input, Compact sets it aside (Claude's Ctrl+S stash), runs, and Claude puts the draft back; Rewind, and other agents' tools, leave a draft alone and say so (Esc Esc would erase it, and a command would be appended to it). Turn the row off in Settings → Terminal; the keys, the **Agent** menu and the tab's right-click menu still work.
 
 ## Agent status
 
@@ -205,15 +210,16 @@ A tab's icon (Claude's is a small pixel critter, Codex's a knot) takes the color
 | Blue | A turn finished while you were looking elsewhere; clears when you view the tab |
 | Gray (the group's color when selected) | Idle, or no agent running |
 
+- **What the work is doing** (with Workstreams): an idle agent isn't necessarily done. An agent in a workstream can say it's **waiting** on something that runs by itself (a training run, CI), **blocked**, or **done** (`set_status`). While its agents are idle, the workstream's tabs show it: "waiting · 35m" beside the name (and no done notification), blocked in amber like needs-you (with a needs-you notification), and the note in the status bar and the Workstream panel. Only the agent that said it has its notifications changed. It lapses when that agent starts its next turn, when the time it gave passes, or after a day without one.
 - **Sparkle:** a turn of 45 seconds or more ends with a small sparkle (adjustable in Settings → Fun).
 - **Termi** (Settings → Fun, off by default): the mascot hangs out in the free end of the tab strip. Amber and hopping while an agent waits on you, green and typing while agents work, blue and wandering otherwise, and asleep after two quiet minutes. Clicks pass through him.
 - **Dock badge:** how many tabs are waiting on you. **⌘J** jumps to the next waiting tab, then to finished ones. **⇧⌘P** (the command palette) with an empty query lists tabs by urgency.
 - **Why it's waiting:** when Claude reports it, in the tab's tooltip, the status bar and the command palette (⇧⌘P).
-- **Notifications:** a macOS banner when an agent needs you, or finishes while you're elsewhere; a click brings AgentDE forward on that tab. Turn the sound off in Settings → Agents. The side panel's **Notifications** tab lists every one from this run, from all tabs, newest first (even with banners off); a click goes to the tab. Its **All / Needs you / Done** switch narrows the list. For each kind, Settings → Agents picks how you hear about it: **Off**, **Banner**, **Termi** (the mascot pops up at the top-right of the screen, amber with a "?" or blue with a thumbs up; click him to go to the tab) or **Banner and Termi**.
+- **Notifications:** a macOS banner when an agent needs you, or finishes while you're elsewhere; a click brings AgentDE forward on that tab. Turn the sound off in Settings → Agents. The bell in the status bar shows how many came since you last looked; click it for the list of every one from this run, from all tabs, newest first (even with banners off), with an **All / Needs you / Done** switch. A click on one goes to its tab. For each kind, Settings → Agents picks how you hear about it: **Off**, **Banner**, **Termi** (the mascot pops up at the bottom of AgentDE's window, centered on the side panel just above the status bar, saying which tab it is, such as "game_skill needs you", while some of the window can be seen (otherwise only a banner, if on, tells you). Amber with a "?" or blue with a thumbs up; click him to go to the tab) or **Banner and Termi**.
 
-**Codex and other agents.** Any agent with hooks can report its state. Each tab's environment has `AGENTDE_STATUS_FILE`, and a hook writes one line to it: `working`, `needs-you` or `idle`, then the agent's pid (`$PPID` in a hook), then optionally what it's waiting for. A second line, `session <id>`, names the agent's session: that's how a new Codex tab learns which thread to resume after a reboot (the registered hooks read it from the hook's input). AgentDE trusts a line only while that pid runs inside the tab, so a status never outlives its agent. Outside AgentDE the variable isn't set and the hook does nothing.
+**Codex and other agents.** Any agent with hooks can report its state. Each tab's environment has `AGENTDE_STATUS_FILE`, and a hook writes one line to it: `working`, `needs-you` or `idle`, then the agent's pid (`$PPID` in a hook), then optionally what it's waiting for. A second line, `session <id>`, names the agent's session: that's how a new Codex tab learns which thread to resume after a reboot (the registered hooks read it from the hook's input). AgentDE trusts a line only while that pid runs inside the tab, so a status never outlives its agent. Outside AgentDE the variable isn't set and the hook does nothing. With Codex's automatic review on (`approvals_reviewer = "auto_review"`), its permission hook fires for every tool call the reviewer then approves, so a Codex tab shows needs-you only once one has stood for 20 s. Codex tabs start Codex with `--no-daemon`, so its hooks and MCP servers run in the tab rather than in Codex's shared background server, where they'd get another tab's environment. When a Codex or Antigravity tab's agent runs but its status doesn't reach AgentDE (started without `--no-daemon`, hooks missing, or nothing 20 s after a prompt), an amber chip beside the chat's tools says so; click it for the cause and the fix.
 
-- **Codex:** `make register-agent-status` shows the hooks it would add to `~/.codex/hooks.json` (`YES=1` adds them; `scripts/register-agent-status.sh --uninstall` removes them). Then run `/hooks` in Codex once to trust them.
+- **Codex and Antigravity:** `make register-agent-status` shows the hooks it would add to `~/.codex/hooks.json` and `~/.gemini/config/hooks.json` (`YES=1` adds them; `scripts/register-agent-status.sh --uninstall` removes them). Then run `/hooks` in Codex once to trust them; new Antigravity sessions pick them up. Antigravity has no hook for a permission prompt, so its tabs show working and idle but turn amber only on a terminal bell.
 - **Others** (Gemini CLI, OpenCode, your own): call this from the hook for each state, as `working` when a turn starts or a tool finishes, `needs-you` before a permission prompt, `idle` when a turn stops:
 
   ```sh
@@ -221,7 +227,7 @@ A tab's icon (Claude's is a small pixel critter, Codex's a knot) takes the color
   ```
 - **Bell:** a terminal bell in a tab you're not looking at marks it amber.
 
-Without these hooks, a Codex tab's icon stays gray.
+Without these hooks, a Codex or Antigravity tab's icon stays gray.
 
 ### Claude Code updates
 
@@ -284,7 +290,7 @@ Right-click a tab → **Send to Background** to take it out of the tab strip (an
 | ⌘D / ⌥⌘D | Split the active pane right / down |
 | ⌥⌘← / ⌥⌘→ | Previous / next pane |
 | ⌥⌘W | Take the active pane out of the split |
-| ⌃⌘1–4 | Show the side panel on its first to fourth tab (Workstream, Files, Changes, Notifications) |
+| ⌃⌘1–5 | Show the side panel on its first to fifth tab (Workstream, Activity, Files, Changes, Messages) |
 | ⌘[, ⌘] | Viewer: back and forward through what it showed (⌘[ reopens a closed viewer) |
 | ⌘⇧D | Side panel on Changes |
 | ⌘⇧O | Open the tab's folder in Finder |
@@ -293,7 +299,7 @@ Right-click a tab → **Send to Background** to take it out of the tab strip (an
 | ⌘=, ⌘- | Bigger or smaller terminal text |
 | ⌘, | Settings |
 
-**Mouse:** drag tabs to reorder them, or onto a sidebar group to move them. Drag groups to reorder them. Right-click tabs and groups for everything else. Double-click the header to zoom the window.
+**Mouse:** drag tabs to reorder them (in the tab strip, or onto another tab in the sidebar to take its place, from any group), or onto a sidebar group to move them there. Drag groups to reorder them. Right-click tabs and groups for everything else. Double-click the header to zoom the window.
 
 ## Settings
 

@@ -22,6 +22,12 @@ final class Store {
     /// at most `ViewerOpens.limit` items, the least opened dropped first.
     @ObservationIgnored var viewerOpenCounts: [String: Int] = [:]
     @ObservationIgnored var viewerOpenedAt: [String: Date] = [:]
+    /// Sessions you closed with Close & Forget, or forgot from Recent: left out of Recent, Older, pins and search.
+    /// The conversation files stay where the agent keeps them.
+    var forgottenSessions: Set<String> = []
+    /// The names you gave tabs whose agent sessions have since closed, by session: Recent shows these instead of the
+    /// agent's own title (often just its first prompt), and a resumed tab gets its name back.
+    @ObservationIgnored var sessionTitles: [String: String] = [:]
     /// Sessions older than that, scanned when a group's Older list opens; nil until the first scan is in.
     var olderSessions: [RecentSession]?
     /// Groups whose Older list is open (not saved).
@@ -30,6 +36,10 @@ final class Store {
     var liveSessionIds: Set<String> = []
     /// Background sessions running now: session id → job id (what `claude attach` takes).
     var liveBackgroundJobs: [String: String] = [:]
+    /// Agent tabs whose agent runs but doesn't reach AgentDE, and why (`AgentHealth`).
+    var agentProblems: [UUID: AgentHealth.Problem] = [:]
+    /// When each tab's agent last went from idle to working (`TabInfo.turnStartedAt`).
+    var turnStartedAt: [UUID: Date] = [:]
     /// Open pull requests by folder and branch (`PullRequestMonitor.key`); nil means checked, none open.
     var pullRequests: [String: PullRequestStatus?] = [:]
 
@@ -72,6 +82,8 @@ final class Store {
     @ObservationIgnored var notifier: Notifier?
     /// The Notifications feed (`AgentNotice`), newest first; not saved.
     var notices: [AgentNotice] = []
+    /// When you last opened the feed: newer notices are unread (the bell's count).
+    var noticesSeenAt: Date?
     @ObservationIgnored let search = SessionSearch()
     /// The sidebar's search box: filters groups, tabs and sessions by name as you type, and finds the query in
     /// conversations (`sidebarSearch`, which includes Recent).
@@ -191,7 +203,9 @@ final class Store {
         }
         let state = SavedState(groups: snapshot, selectedGroupID: selectedGroupID, settings: settings,
                                viewerOpens: viewerOpenCounts.isEmpty ? nil : viewerOpenCounts,
-                               viewerOpenedAt: viewerOpenedAt.isEmpty ? nil : viewerOpenedAt)
+                               viewerOpenedAt: viewerOpenedAt.isEmpty ? nil : viewerOpenedAt,
+                               forgottenSessions: forgottenSessions.isEmpty ? nil : forgottenSessions.sorted(),
+                               sessionTitles: sessionTitles.isEmpty ? nil : sessionTitles)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
@@ -243,6 +257,8 @@ final class Store {
             groups.append(group)
         }
         viewerOpenCounts = object["viewerOpens"] as? [String: Int] ?? [:]
+        forgottenSessions = Set(object["forgottenSessions"] as? [String] ?? [])
+        sessionTitles = object["sessionTitles"] as? [String: String] ?? [:]
         viewerOpenedAt = (object["viewerOpenedAt"] as? [String: Double] ?? [:]).mapValues { Date(timeIntervalSinceReferenceDate: $0) }
         if let selected = object["selectedGroupID"] as? String, let id = UUID(uuidString: selected),
            groups.contains(where: { $0.id == id }) {

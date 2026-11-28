@@ -92,7 +92,7 @@ final class SessionSearch {
         if includeRecent {
             let open = Set(sources.compactMap(\.sessionId))
             // Claude transcripts and Codex session logs alike.
-            for recent in store.recentSessions where !open.contains(recent.sessionId) {
+            for recent in store.recentSessions where !open.contains(recent.sessionId) && !store.forgottenSessions.contains(recent.sessionId) {
                 sources.append(Source(id: recent.sessionId, source: .recent(recent), title: recent.name,
                                       subtitle: "recent · " + (recent.cwd as NSString).lastPathComponent, color: nil,
                                       sessionId: recent.sessionId, cwd: recent.cwd, scrollback: nil, agent: Agents.byID(recent.agent)))

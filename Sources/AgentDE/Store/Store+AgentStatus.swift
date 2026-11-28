@@ -2,10 +2,14 @@ import AppKit
 
 /// Turns what the agent monitor sees in Claude's registry into tab states, names and notifications.
 extension Store {
+    /// How long after a turn ends its done notification waits for a status the agent wrote at its end.
+    static let statusSettle: TimeInterval = 1.5
+
     /// Banners for state changes you can't see: needs-you while the tab is hidden, or a finish you missed.
     func notifyTransition(_ tabID: UUID, from old: AgentState, to rt: TabRuntime) {
         if old != rt.state {
             if rt.state == .working || rt.state == .needsYou { noteActivity(tabID) }
+            if rt.state == .working, old != .working, old != .needsYou { turnStartedAt[tabID] = Date() }
             DebugLog.log("tab \(tabID.uuidString.prefix(8)) \(old) -> \(rt.state)" + (rt.waitingFor.map { " (\($0))" } ?? ""), "agent")
             // An agent that just went idle can take an ask's overdue default.
             if rt.state == .none || rt.state == .doneUnseen {
@@ -20,7 +24,21 @@ extension Store {
         if rt.state == .needsYou, old != .needsYou, !looking {
             notifier.notify(.needsYou, tab: tab, title: title(for: tab), groupName: groups[g].name, waitingFor: rt.waitingFor)
         } else if rt.state == .doneUnseen, old == .working {
-            notifier.notify(.done, tab: tab, title: title(for: tab), groupName: groups[g].name, waitingFor: nil)
+            // What the agent said its work is doing decides: waiting on a run isn't done, and blocked needs you.
+            // Decided a moment later, so a status it wrote just before the turn ended has been read.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.statusSettle) { [weak self] in
+                guard let self, self.runtime[tabID]?.state == .doneUnseen, let tab = self.tab(tabID), let (g, _) = self.locate(tabID)
+                else { return }
+                let said = self.declaredStatus(tabID).flatMap { $0.saidHere ? $0 : nil }
+                switch said?.state {
+                case .waiting: break
+                case .blocked:
+                    guard !(NSApp.isActive && self.isVisible(tabID)) else { return }
+                    self.notifier?.notify(.needsYou, tab: tab, title: self.title(for: tab), groupName: self.groups[g].name, waitingFor: said?.note ?? "Blocked")
+                default:
+                    self.notifier?.notify(.done, tab: tab, title: self.title(for: tab), groupName: self.groups[g].name, waitingFor: nil)
+                }
+            }
         }
     }
 

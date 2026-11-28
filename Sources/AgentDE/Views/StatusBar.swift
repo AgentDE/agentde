@@ -10,6 +10,14 @@ struct StatusBar: View {
             if let tab = store.activeTab {
                 let state = store.state(tab.id)
                 Label { Text(store.agent(of: tab)?.name ?? tab.kind.label) } icon: { Image.icon(store.icon(for: tab), size: 12) }
+                // While idle, what the agent said its work is doing; looked up again as time passes, so the time left
+                // counts down and it goes when the time's up.
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                if let declared = store.declaredStatus(tab.id) {
+                    Text(declared.label(now: context.date) + (declared.note.map { " · " + $0 } ?? ""))
+                        .foregroundStyle(declared.state == .blocked ? Theme.needsYou : declared.state == .done ? Theme.doneUnseen : theme.secondary)
+                        .lineLimit(1)
+                } else {
                 switch state {
                 case .working: Text("working").foregroundStyle(Theme.working)
                 case .needsYou:
@@ -17,6 +25,8 @@ struct StatusBar: View {
                         .foregroundStyle(Theme.needsYou)
                 case .doneUnseen: Text("done").foregroundStyle(Theme.doneUnseen)
                 case .none: EmptyView()
+                }
+                }
                 }
                 if let id = tab.agentSession {
                     Text(String(id.prefix(8)))
@@ -64,6 +74,7 @@ struct StatusBar: View {
                 }
                 .buttonStyle(.plain)
             }
+            NotificationsBell()
             ForEach(Array(store.extensions.compactMap { $0.statusBarItem() }.enumerated()), id: \.offset) { $0.element }
         }
         .font(.system(size: 11))
@@ -71,5 +82,34 @@ struct StatusBar: View {
         .padding(.horizontal, 14)
         .frame(height: 24)
         .overlay(alignment: .top) { Rectangle().fill(theme.border).frame(height: 0.5) }
+    }
+}
+
+/// The status bar's bell: how many notices came since you last looked, and the feed in a popover.
+private struct NotificationsBell: View {
+    @Environment(Store.self) private var store
+    @Environment(\.theme) private var theme
+    @State private var open = false
+
+    var body: some View {
+        let unread = Store.unread(store.notices, seenAt: store.noticesSeenAt)
+        Button { open.toggle() } label: {
+            HStack(spacing: 3) {
+                Image(systemName: unread > 0 ? "bell.badge" : "bell")
+                if unread > 0 { Text("\(unread)").monospacedDigit() }
+            }
+        }
+        .buttonStyle(.plain)
+        .hint(unread > 0 ? "\(unread) new notification\(unread == 1 ? "" : "s")" : "Notifications")
+        .accessibilityLabel(unread > 0 ? "Notifications, \(unread) new" : "Notifications")
+        .popover(isPresented: $open, arrowEdge: .top) {
+            NotificationsPanel { open = false }
+                .environment(store)
+                .environment(\.theme, theme)
+                .frame(width: 320, height: 380)
+                .background(theme.sidebar)
+        }
+        // Seen when opened, and again when closed, so what arrived while it was open doesn't count as unread.
+        .onChange(of: open) { store.noticesSeenAt = Date() }
     }
 }

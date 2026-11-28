@@ -435,8 +435,20 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
         guard !replaying else { return }
+        // Keys outside a window AgentDE is typing in are yours.
+        if Date() > (typingUntil ?? .distantPast) {
+            lastUserInputAt = Date()
+            if data.contains(13) { lastSubmitAt = Date() }
+        }
         connection?.send(input: data)
     }
+
+    /// When you last typed in this tab: AgentDE doesn't type a message in while you might be mid-sentence.
+    var lastUserInputAt: Date?
+    /// When you last pressed Return here (sent a prompt): an agent's hooks should report soon after (`AgentHealth`).
+    var lastSubmitAt: Date?
+    /// Until when AgentDE itself is typing here (`TerminalRegistry.typeIntoTerminal`).
+    var typingUntil: Date?
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         sendWindowSize()

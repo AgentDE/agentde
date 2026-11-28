@@ -1,7 +1,7 @@
 <h1 align="center">AgentDE</h1>
 
 <p align="center"><b>A small, native macOS home for your terminal agents.</b><br>
-Run a dozen Claude Code and Codex sessions side by side, see at a glance which one needs you,<br>and pick up any of them after a quit, an update or a crash.</p>
+Run a dozen Claude Code, Codex and Antigravity sessions side by side, see at a glance which one needs you,<br>and pick up any of them after a quit, an update or a crash.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -71,6 +71,7 @@ The full steps, what each one changes, and uninstalling: [Guide → Install](doc
 | [workstream-mcp](https://github.com/AgentDE/workstream-mcp) | The MCP server behind workstreams. Works with plain Claude Code or Codex too, no app needed |
 | [agentde-workstreams](https://github.com/AgentDE/agentde-workstreams) | The workstream panel beside each chat, and the Usage widget |
 | [agentde-widgets](https://github.com/AgentDE/agentde-widgets) | The sidebar widget spot, the Calendar widget, and widgets from JSON plugins |
+| [agentde-msg](https://github.com/AgentDE/agentde-msg) | Messages between the agents in different tabs, and a Messages tab beside each chat |
 | [agentde-linear](https://github.com/AgentDE/agentde-linear) | Linear tickets in workstreams, and a widget with your open issues |
 
 ## Learn more

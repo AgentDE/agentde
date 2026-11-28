@@ -88,6 +88,10 @@ struct SavedState: Codable {
     var viewerOpens: [String: Int]?
     /// When you last opened each file or page in a viewer (`Store.viewerOpenedAt`).
     var viewerOpenedAt: [String: Date]?
+    /// Sessions you chose to forget (`Store.forgottenSessions`).
+    var forgottenSessions: [String]?
+    /// Names you gave tabs, by their closed sessions (`Store.sessionTitles`).
+    var sessionTitles: [String: String]?
 }
 
 extension AgentDESettings {

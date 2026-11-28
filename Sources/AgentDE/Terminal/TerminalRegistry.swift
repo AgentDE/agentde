@@ -111,6 +111,7 @@ final class TerminalRegistry {
         let now = Date()
         let (start, enter, busy) = Self.typingSchedule(now: now, busyUntil: typingBusyUntil[id], submit: submit)
         typingBusyUntil[id] = busy
+        session.typingUntil = busy.addingTimeInterval(0.2)
         DispatchQueue.main.asyncAfter(deadline: .now() + start.timeIntervalSince(now)) { view.send(txt: body) }
         if submit {
             DispatchQueue.main.asyncAfter(deadline: .now() + enter.timeIntervalSince(now)) { view.send(txt: "\r") }

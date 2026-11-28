@@ -257,9 +257,11 @@ private struct CommitRow: View {
     }
 }
 
-/// The side panel's Notifications tab: every needs-you and done event from this run, from all tabs, newest
-/// first (`Store.notices`), whether or not its banner was shown. A click goes to the tab.
+/// The Notifications feed (the status bar's bell): every needs-you and done event from this run, from all tabs,
+/// newest first (`Store.notices`), whether or not its banner was shown. A click goes to the tab.
 struct NotificationsPanel: View {
+    /// After a row takes you to its tab (the status bar closes its popover).
+    var onOpen: () -> Void = {}
     @Environment(Store.self) private var store
     @Environment(\.theme) private var theme
     /// nil shows every kind.
@@ -298,7 +300,7 @@ struct NotificationsPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(shown) { notice in
-                            NoticeRow(notice: notice, exists: store.tab(notice.tab) != nil) { store.selectTab(notice.tab) }
+                            NoticeRow(notice: notice, exists: store.tab(notice.tab) != nil) { store.selectTab(notice.tab); onOpen() }
                         }
                     }
                     .padding(.vertical, 2)

@@ -56,7 +56,7 @@ done
 [[ -f $ICON ]] && cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/AppIcons "$APP/Contents/Resources/"   # the icons Settings offers
 # Registering workstreams from an installed app (a download has no checkout): it finds the app it's in.
-cp scripts/register-workstream.sh scripts/brand.sh "$APP/Contents/Resources/"
+cp scripts/register-workstream.sh scripts/register-agent-status.sh scripts/brand.sh "$APP/Contents/Resources/"
 # A brand's own resources (more icons, files its extensions read) join the bundle's.
 [[ -n $BRAND_RESOURCES && -d $BRAND_RESOURCES ]] && ditto "$BRAND_RESOURCES" "$APP/Contents/Resources"
 

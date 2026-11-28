@@ -8,4 +8,4 @@ source scripts/brand.sh
 DIR=${1:-$(mktemp -d)}
 mkdir -p "$DIR"
 echo "Test instance state: $DIR/state.json (logs: $DIR/logs, transcript cache: $DIR/cache). Quit it with ⌘Q."
-AGENTDE_STATE="$DIR/state.json" AGENTDE_LOG_DIR="$DIR/logs" WORKSTREAM_CACHE_DIR="$DIR/cache" "build/$APP_NAME.app/Contents/MacOS/$APP_NAME"
+AGENTDE_STATE="$DIR/state.json" AGENTDE_LOG_DIR="$DIR/logs" WORKSTREAM_CACHE_DIR="$DIR/cache" WORKSTREAM_DIR="$DIR/workstreams" "build/$APP_NAME.app/Contents/MacOS/$APP_NAME"

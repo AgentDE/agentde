@@ -81,6 +81,12 @@ extension Store {
         // The alert ran the event loop, so the tab may have moved or gone: look it up again.
         guard let (g, t) = locate(id) else { return }
         rememberClosed(groups[g].tabs[t], group: groups[g].id, at: t)
+        if let session = groups[g].tabs[t].agentSession {
+            // The name you gave the tab, or none if you cleared it (so an old one doesn't come back in Recent).
+            let name = groups[g].tabs[t].customTitle.flatMap { $0.isEmpty ? nil : $0 }
+            sessionTitles[session] = name
+            if sessionTitles.count > 500 { sessionTitles.removeValue(forKey: sessionTitles.keys.first!) }
+        }
         dispose(groups[g].tabs[t])
         let wasSelected = groups[g].selectedTabID == id
         groups[g].tabs.remove(at: t)
@@ -132,6 +138,7 @@ extension Store {
         while let closed = closedTabs.popLast() {
             guard let g = groups.firstIndex(where: { $0.id == closed.group }) ?? groups.indices.first else { continue }
             var tab = closed.tab
+            if let session = tab.agentSession, forgottenSessions.remove(session) != nil { scheduleSave() }   // undoes Close & Forget
             tab.id = UUID()
             tab.forkOnStart = nil
             tab.background = nil
@@ -164,6 +171,7 @@ extension Store {
         if let job = tab.attachJobId { stopBackgroundJob(job) }
         terminals.terminate(tab.id)
         runtime[tab.id] = nil
+        turnStartedAt[tab.id] = nil
         notifier?.clear(tab: tab.id)
         DebugLog.log("closed tab \(tab.id.uuidString.prefix(8)) kind=\(tab.kind.rawValue)", "tab")
     }

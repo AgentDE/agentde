@@ -40,7 +40,8 @@ An extension is a class with an `id` (stable: it namespaces the extension's save
 | `backgroundSessionOpened(_:session:forkParent:)` | The app opened a tab for a background session (`/fork`, `claude --bg`); `forkParent` is the session it was forked from, when known |
 | `tabForked(_:from:)` | The user forked a tab's Claude session into a new tab (right-click → Fork Session). The new tab has no `agentSession` until Claude gives the fork its own id |
 | `wantsAttention(_:)` | Whether a tab gets a soft attention ring without its agent being stopped |
-| `sidePanelTabs(for:)` | Tabs in the side panel beside a terminal tab (`SidePanelTab`: id, title, SF Symbol, view). They come before the core's Files and Changes, in extension order |
+| `declaredStatus(_:)` | What a tab's agent said its work is doing (`DeclaredStatus`: `waiting` with a note and an expected end, `blocked`, `done`; `saidHere` when this tab's own agent said it). Asked only while the agent is idle: the tab then shows blocked as needing you and waiting not as done, with a short label, and when the agent that said it finishes a turn, its done notification is held back while waiting (blocked sends a needs-you one), decided 1.5 s after the turn ends |
+| `sidePanelTabs(for:)` | Tabs in the side panel beside a terminal tab (`SidePanelTab`: id, title, SF Symbol, view, `trailing`). They come before the core's Files and Changes in extension order, or after them with `trailing: true`; narrow panels show the SF Symbols instead of titles |
 | `sidebarFooter()` | The area at the bottom of the sidebar; the first extension that returns one owns it |
 | `statusBarItem()` | Something small at the trailing end of the status bar (Workstreams shows Claude's 5-hour and 7-day limits used); every extension's, in order |
 | `windowOverlay()` | A view drawn over the whole window that passes clicks through |
@@ -54,7 +55,7 @@ An extension is a class with an `id` (stable: it namespaces the extension's save
 | `ticketProviders` | Trackers whose tickets this extension can look up |
 | `agents` | Terminal agents (`AgentDefinition`: id, name, command, and optionally `tools` and `prompt`) added to the New menus beside Claude and Codex. Their tabs run the command; their status dot comes from their own hooks (see [Agent status](GUIDE.md#agent-status)); their `tools` (`AgentTool`) are buttons in the chat's corner, like Claude's Rewind and Compact |
 
-`TabInfo` is a tab as extensions see it: `id`, `groupID`, `kind` (`agent`, `shell`, `command`, `files`), `agentID` (agent tabs: `claude`, `codex`, or an added agent's id), `folder`, `groupFolder`, `title`, `agentSession` (the agent's session: Claude's session id, Codex's thread id), `agentPresent`, `state` (`none`, `working`, `needsYou`, `doneUnseen`), `viewerItem`, and `isAgent`.
+`TabInfo` is a tab as extensions see it: `id`, `groupID`, `kind` (`agent`, `shell`, `command`, `files`), `agentID` (agent tabs: `claude`, `codex`, or an added agent's id), `folder`, `groupFolder`, `title`, `agentSession` (the agent's session: Claude's session id, Codex's thread id), `agentPresent`, `state` (`none`, `working`, `needsYou`, `doneUnseen`), `viewerItem`, `lastActive` (when it was last selected, or its agent last worked or waited), `turnStartedAt` (when its agent's latest turn began), and `isAgent`.
 
 ### The host
 
@@ -76,6 +77,7 @@ An extension is a class with an `id` (stable: it namespaces the extension's save
 | `settingsData`, `setSettingsData`, `settings(_:for:fallback:)`, `saveSettings(_:for:)` | The extension's settings (below) |
 | `showProblem(_:_:)` | A modal alert with one OK button |
 | `configDirectory` | The app's folder under `~/.config` (`~/.config/agentde`, or a brand's) |
+| `tab(owningProcess:)` | The tab whose shell runs a process (it or one of its parents): which tab an agent's helper, such as an MCP server connecting to your socket, belongs to |
 
 ### Per-tab values and settings
 

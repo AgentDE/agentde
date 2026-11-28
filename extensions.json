@@ -5,6 +5,9 @@
     { "package": "../agentde-workstreams", "repo": "https://github.com/AgentDE/agentde-workstreams",
       "product": "AgentDEWorkstreams", "create": "WorkstreamsExtension()",
       "helpers": [{ "package": "../workstream-mcp", "repo": "https://github.com/AgentDE/workstream-mcp", "product": "workstream-mcp" }] },
+    { "package": "../agentde-msg", "repo": "https://github.com/AgentDE/agentde-msg",
+      "product": "AgentDEMsg", "create": "MsgExtension()",
+      "helpers": [{ "package": "../agentde-msg", "repo": "https://github.com/AgentDE/agentde-msg", "product": "agentde-msg" }] },
     { "package": "../agentde-linear", "repo": "https://github.com/AgentDE/agentde-linear",
       "product": "AgentDELinear", "create": "LinearExtension()" }
   ]

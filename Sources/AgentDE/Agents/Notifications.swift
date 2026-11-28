@@ -49,13 +49,25 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             DispatchQueue.main.async {
                 guard let self, let store = self.store else { return }
                 store.recordNotice(AgentNotice(tab: tab.id, kind: kind, title: title, group: groupName, body: body))
-                if termi { self.popup.show(kind, tab: tab.id, animated: store.animations) }
+                // Only where he lives: in AgentDE's window, while some of it can be seen.
+                if termi, let window = Self.window(store) { self.popup.show(kind, tab: tab.id, title: tabTitle, window: window, animated: store.animations) }
             }
         }
     }
 
     /// Termi beside the banner (Settings → Fun). A click on him goes to the tab, like a click on the banner.
     private lazy var popup = TermiPopup { [weak self] id in self?.open(id) }
+
+    /// AgentDE's window, when some of it can be seen (not hidden, minimized, on another Space or covered by other
+    /// windows), and the width of the side panel Termi centers on (the active tab's, or the usual 320).
+    @MainActor static func window(_ store: Store) -> (frame: CGRect, panel: CGFloat)? {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain && !$0.isMiniaturized && $0.isOnActiveSpace
+                                                        && $0.occlusionState.contains(.visible) })
+        else { return nil }
+        let tab = store.activeTab
+        let width = tab.flatMap { store.panelVisible($0) ? $0.panelWidth : nil } ?? 320
+        return (window.frame, CGFloat(min(max(width, 240), max(240, min(560, Double(window.frame.width) * 0.5)))))
+    }
 
     private func open(_ id: UUID?) {
         NSApp.activate(ignoringOtherApps: true)
@@ -113,4 +125,9 @@ extension Store {
     }
 
     func clearNotices() { notices.removeAll() }
+
+    /// How many notices came since the feed was last opened (all of them if it never was).
+    static func unread(_ notices: [AgentNotice], seenAt: Date?) -> Int {
+        notices.filter { $0.date > (seenAt ?? .distantPast) }.count
+    }
 }

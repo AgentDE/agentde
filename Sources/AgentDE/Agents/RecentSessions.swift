@@ -14,12 +14,18 @@ struct RecentSession: Identifiable, Equatable, Codable {
 extension Store {
     /// Recent sessions that ran in exactly this group's folder and aren't already open in a tab or pinned.
     func recentSessions(for group: GroupModel) -> [RecentSession] {
-        sessions(recentSessions, for: group)
+        sessions(recentSessions, for: group).map(named)
+    }
+
+    /// The session with the name you gave its tab, when you gave one.
+    func named(_ session: RecentSession) -> RecentSession {
+        guard let name = sessionTitles[session.sessionId], name != session.name else { return session }
+        return RecentSession(sessionId: session.sessionId, name: name, cwd: session.cwd, lastActive: session.lastActive, agent: session.agent)
     }
 
     /// The same, from before `recentSessionDays`; nil until they've been scanned.
     func olderSessions(for group: GroupModel) -> [RecentSession]? {
-        olderSessions.map { sessions($0, for: group) }
+        olderSessions.map { sessions($0, for: group).map(named) }
     }
 
     /// The group's pinned sessions that aren't open in a tab, each with its latest name and time if a
@@ -27,7 +33,8 @@ extension Store {
     func pinnedSessions(for group: GroupModel) -> [RecentSession] {
         let open = openSessionIds
         let latest = Dictionary((recentSessions + (olderSessions ?? [])).map { ($0.sessionId, $0) }) { a, _ in a }
-        return (group.pinnedSessions ?? []).filter { !open.contains($0.sessionId) }.map { latest[$0.sessionId] ?? $0 }
+        return (group.pinnedSessions ?? []).filter { !open.contains($0.sessionId) && !forgottenSessions.contains($0.sessionId) }
+            .map { named(latest[$0.sessionId] ?? $0) }
     }
 
     func isPinned(_ session: RecentSession, in groupID: UUID) -> Bool {
@@ -88,7 +95,26 @@ extension Store {
     }
 
     private func sessions(_ all: [RecentSession], for group: GroupModel) -> [RecentSession] {
-        Self.sessions(all, for: group, in: groups, open: openSessionIds)
+        Self.sessions(all, for: group, in: groups, open: openSessionIds.union(forgottenSessions))
+    }
+
+    /// Leaves a session out of Recent, Older, pins and search from now on (its files stay). Reopen Closed Tab
+    /// brings a forgotten tab's session back.
+    func forget(_ session: String) {
+        forgottenSessions.insert(session)
+        for g in groups.indices where groups[g].pinnedSessions?.contains(where: { $0.sessionId == session }) == true {
+            groups[g].pinnedSessions?.removeAll { $0.sessionId == session }
+            if groups[g].pinnedSessions?.isEmpty == true { groups[g].pinnedSessions = nil }
+        }
+        DebugLog.log("forgot session \(session.prefix(8))", "agent")
+        scheduleSave()
+    }
+
+    /// Closes an agent tab (stopping its agent, as Close does) and forgets its session.
+    func closeAndForget(_ id: UUID) {
+        guard let session = tab(id)?.agentSession else { closeTab(id); return }
+        closeTab(id)
+        if tab(id) == nil { forget(session) }
     }
 
     /// A folder's sessions belong to the first group (from the top of the sidebar) with that folder, so a second
@@ -122,7 +148,7 @@ extension Store {
 
     /// `searchable` for one group, from what the scans found so far.
     func searchableSessions(for group: GroupModel) -> [RecentSession] {
-        Self.searchable(recentSessions + (olderSessions ?? []), for: group, in: groups, open: openSessionIds)
+        Self.searchable(recentSessions + (olderSessions ?? []), for: group, in: groups, open: openSessionIds.union(forgottenSessions)).map(named)
     }
 
     /// Opens or closes a group's Older list; opening it rescans (the scanners cache what hasn't changed).
@@ -187,6 +213,7 @@ extension Store {
         }
         if let id = newAgentTab(session.agent, in: groupID, session: session.sessionId, cwd: cwd), let (g, t) = locate(id) {
             groups[g].tabs[t].lastAgentName = session.name
+            if let name = sessionTitles[session.sessionId] { groups[g].tabs[t].customTitle = name }
             scheduleSave()
             coverWhileResuming(id, name: session.name)
         }

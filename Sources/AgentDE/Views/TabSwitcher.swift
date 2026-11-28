@@ -87,7 +87,7 @@ struct TabSwitcherView: View {
                 if let tab = store.tab(id) {
                     let group = store.groups.first { $0.tabs.contains { $0.id == id } }
                     HStack(spacing: 8) {
-                        StatusIcon(name: store.icon(for: tab), state: store.state(id), idle: NSColor(theme.muted), animated: false, size: 13)
+                        StatusIcon(name: store.icon(for: tab), state: store.shownState(id), idle: NSColor(theme.muted), animated: false, size: 13)
                             .frame(width: 16)
                         Text(store.title(for: tab)).font(.system(size: 13, weight: index == state.index ? .semibold : .regular))
                             .foregroundStyle(theme.text).lineLimit(1)

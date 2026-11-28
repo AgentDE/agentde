@@ -148,7 +148,11 @@ struct TabPane: View {
             .padding(.top, 6)
             .background(Color(nsColor: Theme.resolve(store.settings.theme, dark: TerminalSession.isDark(store.settings)).terminalBackground))
             .overlay(alignment: .topTrailing) {
-                if store.settings.chatTools, let actions = store.agent(of: tab)?.actions, !actions.isEmpty { ChatTools(tab: tab, actions: actions) }
+                HStack(alignment: .top, spacing: 0) {
+                    if let problem = store.agentProblems[tab.id] { AgentProblemChip(problem: problem).padding(.top, 6).padding(.trailing, 6) }
+                    if store.settings.chatTools, let actions = store.agent(of: tab)?.actions, !actions.isEmpty { ChatTools(tab: tab, actions: actions) }
+                    else if store.agentProblems[tab.id] != nil { Spacer().frame(width: 6) }
+                }
             }
             .overlay {
                 if store.restartingClaude.contains(tab.id) || store.claudeComingBack[tab.id] != nil {
@@ -206,7 +210,7 @@ private struct PanelStrip: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                StatusDot(state: store.state(tab.id), animated: store.animations, size: 6)
+                StatusDot(state: store.shownState(tab.id), animated: store.animations, size: 6)
                 if store.wantsAttention(tab) { AskRing(size: 10) }
                 Spacer()
             }
@@ -238,6 +242,7 @@ private struct EmptyGroupView: View {
                     Button("Claude  ⌘T") { store.startTab(agent: ClaudeAgent.id) }
                     Button("Shell  ⌘⇧T") { store.newTab(kind: .shell) }
                     Button("Codex  ⌥⌘T") { store.startTab(agent: CodexAgent.id) }
+                    Button("Antigravity") { store.startTab(agent: AntigravityAgent.id) }
                     Button("Files  ⌘⇧E") { store.newTab(kind: .files) }
                 }
                 .controlSize(.large)

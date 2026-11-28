@@ -16,7 +16,7 @@ extension Store: AgentDEHost {
         let rt = runtime[tab.id]
         return TabInfo(id: tab.id, groupID: group.id, kind: tab.kind, agentID: tab.agentID, folder: tab.cwd, groupFolder: group.dir, title: title(for: tab),
                        agentSession: agentSession(of: tab), agentPresent: rt?.agentPresent ?? false, state: rt?.state ?? .none,
-                       viewerItem: tab.viewerItem)
+                       viewerItem: tab.viewerItem, lastActive: tab.lastActiveAt, turnStartedAt: turnStartedAt[tab.id])
     }
 
     /// The agent session a tab runs. None yet for a fork that hasn't started: it holds its parent's id until
@@ -36,11 +36,16 @@ extension Store: AgentDEHost {
     /// Types for an extension (an answer, say). A message (ending in Return) into an agent never lands on a
     /// prompt the agent is waiting on, like a permission dialog, where its keys would pick an option; and a
     /// draft you're writing is stashed first (Claude's Ctrl+S), or the message isn't sent.
+    /// How long after your last keystroke in a tab AgentDE waits before typing a message into it.
+    static let typingQuietPeriod: TimeInterval = 10
+
     @discardableResult
     func type(_ text: String, into tab: UUID) -> Bool {
         guard let model = self.tab(tab) else { return false }
         guard text.hasSuffix("\r"), agent(of: model) != nil else { return terminals.typeIntoTerminal(tab, text) }
         if runtime[tab]?.state == .needsYou { return false }
+        // You typed here moments ago: you may be mid-sentence, and keys would interleave with the message.
+        if let last = terminals.session(tab)?.lastUserInputAt, Date().timeIntervalSince(last) < Self.typingQuietPeriod { return false }
         if hasDraft(model) {
             guard let stash = agent(of: model)?.definition.stash, !stash.isEmpty,
                   terminals.session(tab)?.acceptsInput == true else { return false }
@@ -95,6 +100,8 @@ extension Store: AgentDEHost {
 
     var configDirectory: URL { URL(fileURLWithPath: AppBrand.configDirectory) }
 
+    func tab(owningProcess pid: pid_t) -> UUID? { ProcessTree.owner(of: pid, shells: terminals.shellPids) }
+
     // MARK: Calling hooks
 
     func startExtensions() {
@@ -119,6 +126,24 @@ extension Store: AgentDEHost {
     }
 
     /// Whether any extension wants this tab's attention ring.
+    /// What the tab's agent said its work is doing, while it's idle (`DeclaredStatus`).
+    func declaredStatus(_ id: UUID) -> DeclaredStatus? {
+        guard !extensions.isEmpty, let state = runtime[id]?.state, state == .none || state == .doneUnseen,
+              let info = tabInfo(id) else { return nil }
+        return extensions.lazy.compactMap { $0.declaredStatus(info) }.first
+    }
+
+    /// The state a tab shows: its own, except that an idle agent whose work is blocked shows as needing you, and
+    /// one that's waiting on a run doesn't show as done.
+    func shownState(_ id: UUID) -> AgentState {
+        let state = self.state(id)
+        switch declaredStatus(id)?.state {
+        case .blocked: return .needsYou
+        case .waiting: return state == .doneUnseen ? .none : state
+        default: return state
+        }
+    }
+
     func wantsAttention(_ tab: TabModel) -> Bool {
         guard !extensions.isEmpty, let info = tabInfo(tab.id) else { return false }
         return extensions.contains { $0.wantsAttention(info) }
@@ -132,11 +157,15 @@ extension Store: AgentDEHost {
     /// The side panel's tabs for a terminal tab: the extensions' (Workstream, say), then Files and Changes.
     func sidePanelTabs(for tab: TabModel) -> [SidePanelTab] {
         guard tab.kind != .files, tab.kind != .command, let info = tabInfo(tab.id) else { return [] }
-        return extensions.flatMap { $0.sidePanelTabs(for: info) } + [
+        return Self.panelTabs(extensions: extensions.flatMap { $0.sidePanelTabs(for: info) }, core: [
             SidePanelTab(id: "files", title: "Files", symbol: "folder", view: AnyView(FilesPanel(tab: tab))),
             SidePanelTab(id: "changes", title: "Changes", symbol: "plusminus", view: AnyView(ChangesPanel(tab: tab))),
-            SidePanelTab(id: "notifications", title: "Notifications", symbol: "bell", view: AnyView(NotificationsPanel())),
-        ]
+        ])
+    }
+
+    /// Extensions' tabs before the core's, except those marked `trailing`, which go after: in extension order.
+    static func panelTabs(extensions: [SidePanelTab], core: [SidePanelTab]) -> [SidePanelTab] {
+        extensions.filter { !$0.trailing } + core + extensions.filter(\.trailing)
     }
 
     /// Whether a tab shows its side panel: what the user chose (⌥⌘I), else shown when an extension adds a tab

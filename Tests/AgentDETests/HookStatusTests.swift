@@ -71,7 +71,9 @@ struct HookStatusTests {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/bin/zsh")
             task.arguments = [script.path] + args
-            task.environment = ["CODEX_HOME": home.path, "PATH": "/usr/bin:/bin"]
+            // Everything in the temp folder: the script also visits Antigravity's folder, which defaults to ~/.gemini.
+            task.environment = ["CODEX_HOME": home.path, "AGY_DIR": home.appendingPathComponent("no-agy").path,
+                                "HOME": home.path, "PATH": "/usr/bin:/bin"]
             task.standardOutput = Pipe()
             try task.run()
             task.waitUntilExit()
@@ -92,5 +94,57 @@ struct HookStatusTests {
         try run(["--uninstall", "--yes"])
         #expect(try commands("Stop") == ["say done"])
         #expect(try hooks().keys.sorted() == ["Stop"])
+    }
+
+    /// The same script gives Antigravity CLI its hooks in ~/.gemini/config/hooks.json under its own name,
+    /// keeping other hooks there.
+    @Test func registerScriptAddsAntigravityHooks() throws {
+        let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("scripts/register-agent-status.sh")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agentde-agy-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("antigravity-cli"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("config"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("config/hooks.json")
+        try #"{"my-linter": {"PostToolUse": [{"type": "command", "command": "./lint.sh"}]}}"#.write(to: file, atomically: true, encoding: .utf8)
+        func run(_ args: [String]) throws {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            task.arguments = [script.path] + args
+            task.environment = ["AGY_DIR": dir.path, "CODEX_HOME": dir.appendingPathComponent("no-codex").path, "HOME": dir.path,
+                                "PATH": "/usr/bin:/bin"]
+            task.standardOutput = Pipe()
+            try task.run()
+            task.waitUntilExit()
+            #expect(task.terminationStatus == 0)
+        }
+        func json() throws -> [String: Any] { try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] ?? [:] }
+        func commands(_ event: String) throws -> [String] {
+            ((try json()["agentde-status"] as? [String: [[String: Any]]])?[event] ?? []).compactMap { $0["command"] as? String }
+        }
+        try run(["--yes"])
+        try run(["--yes"])
+        #expect(try commands("Stop") == [HookStatus.hookCommand("idle")])
+        #expect(try commands("PreInvocation") == [HookStatus.hookCommand("working")])
+        #expect(try json().keys.sorted() == ["agentde-status", "my-linter"])
+        try run(["--uninstall", "--yes"])
+        #expect(try json().keys.sorted() == ["my-linter"])
+    }
+
+    /// Antigravity's hooks name the conversation `conversationId`; the hook command reads it like `session_id`.
+    @Test func hookCommandReadsAntigravitysConversationId() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("agentde-status-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", HookStatus.hookCommand("idle")]
+        task.environment = ["AGENTDE_STATUS_FILE": file.path]
+        let input = Pipe()
+        task.standardInput = input
+        try task.run()
+        input.fileHandleForWriting.write(Data(#"{"artifactDirectoryPath":"/x","conversationId":"ec3ea926-7491-47a4-9e21-20e7513c516a","cwd":"/w","hookEventName":"Stop"}"#.utf8))
+        try input.fileHandleForWriting.close()
+        task.waitUntilExit()
+        #expect(HookStatus.parse(try String(contentsOf: file, encoding: .utf8))?.session == "ec3ea926-7491-47a4-9e21-20e7513c516a")
     }
 }

@@ -96,7 +96,7 @@ private struct GroupRow: View {
 
     var body: some View {
         let selected = group.id == store.selectedGroupID
-        let states = group.tabs.map { store.state($0.id) }
+        let states = group.tabs.map { store.shownState($0.id) }
         let collapsed = group.collapsed ?? false
         HStack(spacing: 7) {
             Button {
@@ -130,18 +130,21 @@ private struct GroupRow: View {
                 GroupSummary(states: states, count: group.tabs.count, asking: group.tabs.contains { store.wantsAttention($0) })
             }
             if hovering, store.renamingGroupID != group.id {
-                // A shortcut for the group's New tab (what ⌘T starts, Settings → Terminal); right-click has every kind.
-                Button {
-                    if collapsed { withAnimation(.snappy(duration: 0.2)) { store.toggleCollapsed(group.id) } }
-                    store.startDefaultTab(in: group.id)
+                // The group's New tab: a choice of kind, like the tab strip's + (⌘T still starts the default).
+                Menu {
+                    NewTabItems(groupID: group.id) {
+                        if collapsed { withAnimation(.snappy(duration: 0.2)) { store.toggleCollapsed(group.id) } }
+                    }
                 } label: {
                     Image(systemName: "plus").font(.system(size: 9, weight: .bold))
                         .frame(width: 15, height: 15)
                         .background(Circle().fill(theme.hover))
                 }
-                .buttonStyle(.plain)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .foregroundStyle(theme.secondary)
-                .hint("New \(Agents.byID(store.settings.defaultAgent)?.name ?? "shell") tab in \(group.name)")
+                .hint("New tab in \(group.name)")
             }
         }
         .padding(.leading, 2).padding(.trailing, 8)
@@ -234,11 +237,12 @@ private struct SidebarTabRow: View {
     @Environment(Store.self) private var store
     @Environment(\.theme) private var theme
     @State private var hovering = false
+    @State private var dropTarget = false
 
     var body: some View {
         // Only the tab on screen is highlighted; other groups' remembered tabs look like any other row.
         let active = group.selectedTabID == tab.id && group.id == store.selectedGroupID
-        let state = store.state(tab.id)
+        let state = store.shownState(tab.id)
         HStack(spacing: 7) {
             ZStack {
                 StatusIcon(name: store.icon(for: tab), state: state, idle: NSColor(theme.muted), animated: store.animations, size: 12)
@@ -255,6 +259,19 @@ private struct SidebarTabRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if store.declaredStatus(tab.id) != nil {
+                // What its work is doing while the agent's idle: waiting on a run (time left), or blocked; the time
+                // left counts down, and it goes when the time's up.
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    if let declared = store.declaredStatus(tab.id), declared.state != .done {
+                        Text(declared.label(now: context.date))
+                            .font(.system(size: 10.5)).monospacedDigit()
+                            .foregroundStyle(declared.state == .blocked ? Theme.needsYou : theme.muted)
+                            .lineLimit(1).fixedSize()
+                            .help(declared.note ?? declared.label(now: context.date))
+                    }
+                }
+            }
             if store.isPinned(tab: tab, in: group.id) {
                 Image(systemName: "pin.fill").font(.system(size: 8.5)).foregroundStyle(theme.muted)
             }
@@ -280,6 +297,17 @@ private struct SidebarTabRow: View {
         .onTapGesture(count: 2) { store.beginRenamingTab(tab.id) }
         .onTapGesture { store.selectTab(tab.id) }
         .draggable("tab:\(tab.id.uuidString)")
+        // Drop a tab here and it takes this one's place (in this group, or moved from another).
+        .dropDestination(for: String.self) { items, _ in
+            let tabs = items.filter { $0.hasPrefix("tab:") }
+            for item in tabs {
+                if let id = UUID(uuidString: String(item.dropFirst(4))), id != tab.id {
+                    withAnimation(.snappy(duration: 0.18)) { store.moveTab(id, before: tab.id) }
+                }
+            }
+            return !tabs.isEmpty
+        } isTargeted: { dropTarget = $0 }
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: store.groupColor(group)), lineWidth: dropTarget ? 1.5 : 0))
         .contextMenu { TabMenu(tab: tab) }
     }
 }
@@ -342,6 +370,10 @@ struct TabMenu: View {
         }
         // Named by what happens to the agent: closing an agent tab stops it (the conversation is kept).
         Button(tab.kind == .agent ? "Close & Stop Agent" : "Close Tab") { store.closeTab(tab.id) }
+        if tab.agentSession != nil {
+            Button("Close & Forget") { store.closeAndForget(tab.id) }
+                .help("Close the tab and leave its conversation out of Recent and search (Reopen Closed Tab undoes it)")
+        }
     }
 }
 
@@ -480,6 +512,7 @@ private struct RecentSessionPill: View {
             Button(pinned ? "Unpin" : "Pin to Top") {
                 withAnimation(.snappy(duration: 0.2)) { store.togglePinned(session, in: groupID) }
             }
+            Button("Forget") { withAnimation(.snappy(duration: 0.2)) { store.forget(session.sessionId) } }
             // A session running as a background agent with no tab: stop it here (the conversation is kept).
             if let job = store.liveBackgroundJobs[session.sessionId] {
                 Divider()

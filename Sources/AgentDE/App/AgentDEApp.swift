@@ -92,6 +92,7 @@ struct AgentDECommands: Commands {
             Button("New Claude Tab") { store.startTab(agent: ClaudeAgent.id) }.keyboardShortcut("t")
             Button("New Shell Tab") { store.newTab(kind: .shell) }.keyboardShortcut("t", modifiers: [.command, .shift])
             Button("New Codex Tab") { store.startTab(agent: CodexAgent.id) }.keyboardShortcut("t", modifiers: [.command, .option])
+            Button("New Antigravity Tab") { store.startTab(agent: AntigravityAgent.id) }
             Button("New File Explorer Tab") { store.newTab(kind: .files) }.keyboardShortcut("e", modifiers: [.command, .shift])
             Button("New Group…") { store.newGroup() }.keyboardShortcut("n", modifiers: [.command, .shift])
             Divider()
@@ -157,7 +158,7 @@ struct AgentDECommands: Commands {
             Button("Close Pane") { if let id = store.activeTab?.id { store.removePane(id) } }
                 .keyboardShortcut("w", modifiers: [.command, .option])
             Button("Unsplit") { store.unsplit() }
-            ForEach(1...4, id: \.self) { n in
+            ForEach(1...5, id: \.self) { n in
                 Button("Side Panel Tab \(n)") { store.showPanelTab(n - 1) }.keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: [.command, .control])
             }
             Button("Show Changes") { store.showChanges() }.keyboardShortcut("d", modifiers: [.command, .shift])
