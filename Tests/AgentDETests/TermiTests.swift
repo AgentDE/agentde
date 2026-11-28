@@ -156,4 +156,19 @@ struct AgentHealthTests {
         #expect(HookStatus.status(of: report, now: now, settle: 20) == "waiting")
         #expect(HookStatus.status(of: HookStatus.Report(state: "idle", pid: 42, written: now), now: now, settle: 20) == "idle")
     }
+
+    /// Lines from a real Codex screen (Nov 28): a long approved command shows "Working … esc to interrupt", which
+    /// is work, not an ask; an approval prompt is a real ask even with the spinner text around.
+    @Test func codexScreenTellsWorkFromAnAsk() {
+        let working = ["• Called agentde-msg.read", "• Working (9m 42s • esc to interrupt)",
+                       "  └ Tip: Use /statusline to configure which items appear in the status line.",
+                       "› Ask Codex to do anything", "  GPT-6.1-Sol high fast · Working · Approve for me · weekly 96% left"]
+        #expect(CodexScreen.working(working))
+        let asking = ["  Would you like to run the following command?", "  $ rm -rf build", "› 1. Yes, proceed (y)",
+                      "  2. Yes, and don't ask again for this command", "  3. No, and tell Codex what to do differently (esc)"]
+        #expect(!CodexScreen.working(asking))
+        #expect(!CodexScreen.working(asking + working))
+        #expect(!CodexScreen.working(["› Ask Codex to do anything"]))
+    }
 }
+

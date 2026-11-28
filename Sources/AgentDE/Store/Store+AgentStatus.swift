@@ -72,6 +72,11 @@ extension Store {
                    ClaudeActivity.looksIdle(screen: { session.screenText() }, lastOutput: session.lastOutputAt) {
                     status = "idle"
                 }
+                // Codex's needs-you while its screen shows it at work, no approval prompt in sight (`CodexScreen`).
+                if status == "waiting", entry.fromHook == true, tab(tabID)?.agentID == CodexAgent.id,
+                   let session = terminals.session(tabID), CodexScreen.working(session.screenText()) {
+                    status = "busy"
+                }
                 switch status {
                 // "shell" only means background shells are open (a dev server, a watcher): Claude itself is idle.
                 case "busy":

@@ -75,3 +75,15 @@ struct CodexAgent: Agent {
     func sessionScanner() -> SessionScanner? { CodexSessionScanner() }
     var transcript: TranscriptFormat? { CodexTranscript() }
 }
+
+/// What Codex's screen says while its hooks say it needs you. With automatic review, the permission hook fires
+/// for every tool call before the reviewer approves it, and the next hook only after the tool finishes, so a long
+/// approved command reads as needs-you. Codex's own screen tells: an approval prompt ("Would you like to run the
+/// following command?") is a real ask; "Working (2m 10s • esc to interrupt)" without one means it's still at work.
+enum CodexScreen {
+    static func working(_ lines: [String]) -> Bool {
+        let approval = ["Would you like to", "Yes, proceed", "Yes, just this once"]
+        if lines.contains(where: { line in approval.contains { line.contains($0) } }) { return false }
+        return lines.contains { $0.contains("esc to interrupt") }
+    }
+}
