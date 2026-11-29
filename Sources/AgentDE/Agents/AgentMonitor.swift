@@ -106,6 +106,8 @@ final class AgentMonitor {
     private var ownersFor: [pid_t: UUID] = [:]
     /// Versions read from processes' executables, for registry entries without one.
     private var versionsByPid: [pid_t: String] = [:]
+    /// Each tab's last report from its own agent (not one nested under it), kept while that agent runs.
+    private var tabReports: [UUID: HookStatus.Report] = [:]
     /// Codex reviews permission requests itself before asking (`CodexAgent.autoReview`), checked every 30 s.
     private var codexAutoReview = false
 
@@ -167,7 +169,24 @@ final class AgentMonitor {
         // Agents that report through their own hooks (`HookStatus`): counted only while the reporting pid runs
         // inside that tab, and never over what Claude's registry says for it.
         if ticks % 30 == 1 { codexAutoReview = CodexAgent.autoReview() }
-        for (tab, report) in HookStatus.read() where matches[tab] == nil {
+        var reports = HookStatus.read()
+        // A file removed because a nested agent wrote it and exited: the tab's own agent's last report stands.
+        for (tab, previous) in tabReports where reports[tab] == nil && kill(previous.pid, 0) == 0 { reports[tab] = previous }
+        // An agent the tab's agent started itself (`codex exec` from Codex, say) inherits the tab's status file and
+        // writes its own state and session there: that isn't the tab's agent, whose last report still stands.
+        var processes: [pid_t: ProcessTree.Info]?
+        for (tab, report) in reports {
+            guard let executable = inputs.hookAgents[tab]?.executable else { continue }
+            if processes == nil { processes = ProcessTree.snapshot() }
+            if Self.isNested(report.pid, named: executable, in: processes ?? [:]) {
+                if let previous = tabReports[tab], kill(previous.pid, 0) == 0 { reports[tab] = previous } else { reports[tab] = nil }
+            }
+        }
+        for (tab, report) in reports where !(processes.map { Self.isNested(report.pid, named: inputs.hookAgents[tab]?.executable ?? "", in: $0) } ?? false) {
+            tabReports[tab] = report
+        }
+        tabReports = tabReports.filter { reports[$0.key] != nil }
+        for (tab, report) in reports where matches[tab] == nil {
             let owner = owners[report.pid] ?? owningTab(of: report.pid, shellPids: shellPids)
             owners.updateValue(owner, forKey: report.pid)
             livePids.insert(report.pid)
@@ -245,6 +264,18 @@ final class AgentMonitor {
             store.updateLiveSessions(liveIds)
             self?.refreshInputs(from: store)
         }
+    }
+
+    /// Whether `pid` runs under another process of the same name (an agent the tab's agent started), up to 12 levels.
+    static func isNested(_ pid: pid_t, named executable: String, in processes: [pid_t: ProcessTree.Info]) -> Bool {
+        guard !executable.isEmpty else { return false }
+        var current = processes[pid]?.parent ?? 0
+        for _ in 0..<12 {
+            guard current > 1, let info = processes[current] else { return false }
+            if info.name == executable { return true }
+            current = info.parent
+        }
+        return false
     }
 
     /// For each tab running a hook-reporting agent: its agent process (the oldest one named like its command, on

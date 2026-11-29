@@ -122,9 +122,11 @@ public protocol AgentDEHost: AnyObject {
     func selectTab(_ id: UUID, focus: Bool)
     /// Types text into a tab's terminal, as if pasted ("\r" presses Return). False when the tab has no running
     /// terminal to type into (closed, or not started yet), or, for a message ending in Return to an agent, when the
-    /// agent is waiting on a prompt (a permission dialog) or your draft in its input can't be set aside.
+    /// agent is waiting on a prompt (a permission dialog) or your draft in its input can't be set aside. Typing the
+    /// app does on its own (`byYou` false: a message from another agent, an overdue default) also waits until
+    /// you haven't typed in that tab for a few seconds; something you just clicked (an answer) doesn't.
     @discardableResult
-    func type(_ text: String, into tab: UUID) -> Bool
+    func type(_ text: String, into tab: UUID, byYou: Bool) -> Bool
     /// Shows a file path or link in a tab's viewer.
     func openInViewer(_ item: String, tab: UUID, select: Bool)
     /// Opens a new tab running agent `agent` ("claude", "codex", an added agent's id; nil for a shell) and
@@ -375,4 +377,10 @@ public struct DeclaredStatus: Equatable, Sendable {
         case .done: return "done"
         }
     }
+}
+
+extension AgentDEHost {
+    /// Typing the app does on its own (`type(_:into:byYou:)` with `byYou` false).
+    @discardableResult
+    public func type(_ text: String, into tab: UUID) -> Bool { type(text, into: tab, byYou: false) }
 }

@@ -40,12 +40,12 @@ extension Store: AgentDEHost {
     static let typingQuietPeriod: TimeInterval = 10
 
     @discardableResult
-    func type(_ text: String, into tab: UUID) -> Bool {
+    func type(_ text: String, into tab: UUID, byYou: Bool) -> Bool {
         guard let model = self.tab(tab) else { return false }
         guard text.hasSuffix("\r"), agent(of: model) != nil else { return terminals.typeIntoTerminal(tab, text) }
         if runtime[tab]?.state == .needsYou { return false }
         // You typed here moments ago: you may be mid-sentence, and keys would interleave with the message.
-        if let last = terminals.session(tab)?.lastUserInputAt, Date().timeIntervalSince(last) < Self.typingQuietPeriod { return false }
+        if !byYou, let last = terminals.session(tab)?.lastUserInputAt, Date().timeIntervalSince(last) < Self.typingQuietPeriod { return false }
         if hasDraft(model) {
             guard let stash = agent(of: model)?.definition.stash, !stash.isEmpty,
                   terminals.session(tab)?.acceptsInput == true else { return false }

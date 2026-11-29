@@ -170,5 +170,16 @@ struct AgentHealthTests {
         #expect(!CodexScreen.working(asking + working))
         #expect(!CodexScreen.working(["› Ask Codex to do anything"]))
     }
+
+    /// A `codex exec` the tab's Codex started runs under it and inherits its status file: its reports aren't the
+    /// tab's agent's (seen live: its session replaced the tab's, and a message to the tab was stranded).
+    @Test func aNestedAgentIsntTheTabsAgent() {
+        let processes: [pid_t: ProcessTree.Info] = [
+            100: .init(parent: 1, terminal: 0, name: "zsh"), 200: .init(parent: 100, terminal: 0, name: "codex"),
+            300: .init(parent: 200, terminal: 0, name: "zsh"), 400: .init(parent: 300, terminal: 0, name: "codex")]
+        #expect(!AgentMonitor.isNested(200, named: "codex", in: processes))
+        #expect(AgentMonitor.isNested(400, named: "codex", in: processes))
+        #expect(!AgentMonitor.isNested(400, named: "agy", in: processes))
+    }
 }
 
