@@ -12,7 +12,7 @@ Vendored from SwiftTerm v1.20.0 (MIT, https://github.com/migueldeicaza/SwiftTerm
 
 8. **Bare file names are implicit links.** `Terminal.ghosttyImplicitLinkRegex` has a fourth branch for a file name with no folder and a familiar extension (`fig_hours.png`, `report.pdf`); AgentDE resolves it against the tab's folder and below. Tests are in AgentDE's `AuditFixTests`.
 
-To update: copy a new SwiftTerm release over `Sources/SwiftTerm`, then re-apply patches 2–5, 7 and 8.
+To update: copy a new SwiftTerm release over `Sources/SwiftTerm`, then re-apply patches 2–5 and 7–11.
 
 ## 9. Relative folder paths are links
 
@@ -20,3 +20,19 @@ To update: copy a new SwiftTerm release over `Sources/SwiftTerm`, then re-apply 
 dot (the relative-path branch needs one): one ending in `/` (`shots/`, `a/b/c/`), or three or more parts that start
 with a letter (`a/b/c`; dates like `11/14/2026` start with digits and stay plain). AgentDE opens a folder in a File
 Explorer tab.
+
+## 10. A click on a link stays out of the app
+
+`MacTerminalView.mouseDown`: with mouse reporting on, a press where `linkForClick` finds a link isn't sent to the
+app (`pressOnLink`), nor is the drag or release that follows; `mouseUp` already opens the link through
+`requestOpenLink`. Before, the app got the press too: Codex, which turns mouse reporting on, opened its own preview
+pane beside AgentDE's viewer. `shiftBypassesMouseReporting` also lets ⌘ through to the view, like Shift: ⌘-click is
+AgentDE's (it opens links and paths), so the app never gets a ⌘-click, link or not.
+
+## 11. The cursor is hidden in place
+
+`MacTerminalView.setCaretVisible`, used by `showCursor`, `hideCursor` and `updateCursorPosition`: the caret view stays
+a subview and toggles `isHidden`. Upstream removes it from the view and adds it back, and a full-screen program hides
+the cursor around every redraw; with 30-odd terminals open, the Auto Layout work of each removal took up to a third of
+the main thread in samples taken during multi-second stalls.
+

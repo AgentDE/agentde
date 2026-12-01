@@ -46,6 +46,10 @@ public enum AgentDEMain {
     private static var lockFD: Int32 = -1
 
     public static func run(extensions: [AgentDEExtension]) -> Never {
+        // A write to a socket or pipe whose other end has gone fails (EPIPE) instead of ending the app: twice a
+        // client that gave up during a freeze took the app down with it ("exited due to SIGPIPE"). Tabs' shells
+        // get the usual SIGPIPE back from their holder (agentde-pty) before they start.
+        signal(SIGPIPE, SIG_IGN)
         switch InstanceLock.acquire(statePath: PtyHost.stateFilePath) {
         case .acquired(let fd):
             lockFD = fd

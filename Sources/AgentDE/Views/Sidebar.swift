@@ -96,8 +96,9 @@ private struct GroupRow: View {
 
     var body: some View {
         let selected = group.id == store.selectedGroupID
-        let states = group.tabs.map { store.shownState($0.id) }
         let collapsed = group.collapsed ?? false
+        // Only a collapsed group shows its tabs' states (as dots), so only it depends on them.
+        let states = collapsed ? group.tabs.map { store.shownState($0.id) } : []
         HStack(spacing: 7) {
             Button {
                 withAnimation(.snappy(duration: 0.2)) {
@@ -169,40 +170,57 @@ private struct GroupRow: View {
             return true
         } isTargeted: { dropTarget = $0 }
         .contextMenu {
+            GroupMenu(id: group.id, name: group.name, dir: group.dir, colorIndex: group.colorIndex, collapsed: collapsed,
+                      hideRecent: group.hideRecent ?? false)
+        }
+    }
+}
+
+/// A group's right-click menu. Its own view, given only plain values, so it's rebuilt only when one of them changes:
+/// rebuilt with the row (on hover, or any state change), the open menu would lose its submenu under the pointer.
+private struct GroupMenu: View {
+    let id: UUID
+    let name: String
+    let dir: String
+    let colorIndex: Int
+    let collapsed: Bool
+    let hideRecent: Bool
+    @Environment(Store.self) private var store
+
+    var body: some View {
             // The same choices as the tab strip's +.
             Menu("New") {
-                NewTabItems(groupID: group.id)
-                Button { store.newWorktreeTab(in: group.id) } label: { Label("Tab in Worktree…", systemImage: "arrow.triangle.branch") }
-                let items = store.extensions.flatMap { $0.newMenuItems(for: GroupInfo(id: group.id, name: group.name, folder: group.dir)) }
+                NewTabItems(groupID: id)
+                Button { store.newWorktreeTab(in: id) } label: { Label("Tab in Worktree…", systemImage: "arrow.triangle.branch") }
+                let items = store.extensions.flatMap { $0.newMenuItems(for: GroupInfo(id: id, name: name, folder: dir)) }
                 if !items.isEmpty { Divider() }
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     Button { item.action() } label: { Label(item.title, systemImage: item.symbol ?? "puzzlepiece") }
                 }
             }
             Divider()
-            Button("Rename") { store.renamingGroupID = group.id }
-            Button("Default Folder…") { store.setGroupFolder(group.id) }
+            Button("Rename") { store.renamingGroupID = id }
+            Button("Default Folder…") { store.setGroupFolder(id) }
             Menu("Color") {
                 ForEach(0..<8, id: \.self) { i in
-                    Button { store.setGroupColor(group.id, i) } label: {
-                        Text((group.colorIndex == i ? "✓ " : "    ") + GroupPalette.names[i])
+                    Button { store.setGroupColor(id, i) } label: {
+                        Text((colorIndex == i ? "✓ " : "    ") + GroupPalette.names[i])
                     }
                 }
             }
-            Button("Startup command…") { store.editStartupCommand(group: group.id) }
+            Button("Startup command…") { store.editStartupCommand(group: id) }
             Divider()
-            Button(collapsed ? "Expand" : "Collapse") { withAnimation(.snappy(duration: 0.2)) { store.toggleCollapsed(group.id) } }
+            Button(collapsed ? "Expand" : "Collapse") { withAnimation(.snappy(duration: 0.2)) { store.toggleCollapsed(id) } }
             Button("Collapse or expand all") { withAnimation(.snappy(duration: 0.2)) { store.toggleAllCollapsed() } }
-            Button((group.hideRecent ?? false) ? "Show recent sessions" : "Hide recent sessions") {
-                withAnimation(.snappy(duration: 0.2)) { store.toggleRecentHidden(group.id) }
+            Button(hideRecent ? "Show recent sessions" : "Hide recent sessions") {
+                withAnimation(.snappy(duration: 0.2)) { store.toggleRecentHidden(id) }
             }
-            Button(store.olderShown.contains(group.id) ? "Hide older sessions" : "Show older sessions") {
-                withAnimation(.snappy(duration: 0.2)) { store.toggleOlderShown(group.id) }
+            Button(store.olderShown.contains(id) ? "Hide older sessions" : "Show older sessions") {
+                withAnimation(.snappy(duration: 0.2)) { store.toggleOlderShown(id) }
             }
             Divider()
-            Button("Reveal in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: group.dir)) }
-            Button("Delete group…", role: .destructive) { store.deleteGroup(group.id) }
-        }
+            Button("Reveal in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: dir)) }
+            Button("Delete group…", role: .destructive) { store.deleteGroup(id) }
     }
 }
 

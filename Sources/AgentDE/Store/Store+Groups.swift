@@ -16,7 +16,9 @@ extension Store {
         let group = GroupModel(name: url.lastPathComponent, colorIndex: color, dir: url.path)
         groups.append(group)
         selectedGroupID = group.id
-        startDefaultTab(in: group.id)
+        // Just the group: you name it (the folder's name to start with) and start what you want in it from there.
+        renamingGroupID = group.id
+        scheduleSave()
     }
 
     func renameGroup(_ id: UUID, to name: String) {

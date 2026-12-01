@@ -58,7 +58,7 @@ Open AgentDE like any app, or run `agentde` from any terminal (the command is in
 
 ## The basics
 
-**Groups.** A group has a name, a color and a folder. New tabs in the group open in that folder. Create one with ⌘⇧N or **+ New group** in the sidebar. Double-click a group to rename it. Hover it and click **+** to pick the kind of tab to start in it (⌘T starts the default, set in Settings → Terminal). Right-click it for the same choices (plus anything extensions add to **New**), change its color, set its startup command, collapse it, reveal its folder or delete it.
+**Groups.** A group has a name, a color and a folder. New tabs in the group open in that folder. Create one with ⌘⇧N or **+ New group** in the sidebar: pick its folder, then type its name (the folder's to start with); it starts empty. Double-click a group to rename it. Hover it and click **+** to pick the kind of tab to start in it (⌘T starts the default, set in Settings → Terminal). Right-click it for the same choices (plus anything extensions add to **New**), change its color, set its startup command, collapse it, reveal its folder or delete it.
 
 **Tabs.** A tab is a terminal running one of these:
 

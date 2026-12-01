@@ -3,6 +3,7 @@ import AgentDEKit
 import Foundation
 import Testing
 @testable import AgentDE
+import SwiftTerm
 
 @Suite("Termi")
 struct TermiTests {
@@ -180,6 +181,71 @@ struct AgentHealthTests {
         #expect(!AgentMonitor.isNested(200, named: "codex", in: processes))
         #expect(AgentMonitor.isNested(400, named: "codex", in: processes))
         #expect(!AgentMonitor.isNested(400, named: "agy", in: processes))
+    }
+}
+
+
+/// Codex turns mouse reporting on, and took ⌘-clicks on links for itself (opening its own preview pane). A press on a
+/// link now stays out of the app, and the view opens the link; other clicks still reach the app.
+@Suite("Link clicks") @MainActor
+struct LinkClickTests {
+    final class Probe: NSObject, TerminalViewDelegate {
+        var sent: [UInt8] = []
+        var opened: [String] = []
+        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
+        func setTerminalTitle(source: TerminalView, title: String) {}
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+        func send(source: TerminalView, data: ArraySlice<UInt8>) { sent += data }
+        func scrolled(source: TerminalView, position: Double) {}
+        func requestOpenLink(source: TerminalView, link: String, params: [String: String]) { opened.append(link) }
+        func bell(source: TerminalView) {}
+        func clipboardCopy(source: TerminalView, content: Data) {}
+        func clipboardRead(source: TerminalView) -> Data? { nil }
+        func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+        func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+
+    @Test func aClickOnALinkStaysOutOfTheApp() {
+        let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 800, height: 240))
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        let probe = Probe()
+        view.terminalDelegate = probe
+        // The app asks for the mouse (as Codex does), then prints a link (OSC 8) and plain text on the first row.
+        view.feed(text: "\u{1b}[?1000h\u{1b}[?1006h\u{1b}]8;;file:///tmp/A-gummy.webp\u{1b}\\A Gummy\u{1b}]8;;\u{1b}\\ and plain text")
+        let cell = CGSize(width: view.bounds.width / CGFloat(view.getTerminal().cols), height: view.bounds.height / CGFloat(view.getTerminal().rows))
+        func click(col: Int, _ modifiers: NSEvent.ModifierFlags = .command) {
+            let point = CGPoint(x: (CGFloat(col) + 0.5) * cell.width, y: view.bounds.height - 0.5 * cell.height)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: modifiers, timestamp: 0,
+                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                type == .leftMouseDown ? view.mouseDown(with: event) : view.mouseUp(with: event)
+            }
+        }
+        click(col: 2)
+        #expect(probe.opened == ["file:///tmp/A-gummy.webp"])
+        #expect(probe.sent.isEmpty)
+        click(col: 20)                 // ⌘-click off a link: still not the app's (⌘ is AgentDE's)
+        #expect(probe.opened.count == 1 && probe.sent.isEmpty)
+        click(col: 20, [])
+        #expect(!probe.sent.isEmpty)   // an ordinary click still reaches the app
+    }
+}
+
+/// A full-screen program hides the cursor around every redraw: the caret is hidden in place, never removed from the
+/// view (removing it stalled the main thread with many terminals open).
+@Suite("Cursor") @MainActor
+struct CursorTests {
+    @Test func theCaretIsHiddenInPlace() {
+        let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        view.feed(text: "hi")
+        let caret = view.subviews.count
+        view.feed(text: "\u{1b}[?25l")
+        #expect(view.subviews.count == caret)
+        view.feed(text: "\u{1b}[?25h\u{1b}[?25l\u{1b}[?25h")
+        #expect(view.subviews.count == caret)
     }
 }
 

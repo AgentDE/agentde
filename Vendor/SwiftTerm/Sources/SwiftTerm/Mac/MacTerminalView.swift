@@ -2849,7 +2849,8 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     }
     
     private func shiftBypassesMouseReporting(for event: NSEvent) -> Bool {
-        event.modifierFlags.contains(.shift) && !terminal.mouseShiftCapture
+        // AgentDE patch 10: ⌘ is the view's too (⌘-click opens links in AgentDE), so the app never sees it.
+        event.modifierFlags.contains(.command) || (event.modifierFlags.contains(.shift) && !terminal.mouseShiftCapture)
     }
 
     private func semanticPromptModifiers(for event: NSEvent) -> SemanticPromptClickModifiers {
@@ -2884,7 +2885,17 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
             didDrag: false,
             clickCount: event.clickCount,
             pressWasSemanticEligible: false)
+        pressOnLink = false
         if allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonPress() {
+            // AgentDE patch 10: a press on a link is the view's (mouseUp opens it); the app inside never sees the
+            // click, or it acts on it too (Codex opens its own preview pane).
+            let pressHit = calculateMouseHit(with: event).grid
+            let command = commandActive || event.modifierFlags.contains(.command)
+            updateHoverLink(at: pressHit, commandOverride: command)   // as mouseUp does: the hover decides in some modes
+            if linkForClick(at: pressHit, hasCommandModifier: event.modifierFlags.contains(.command)) != nil {
+                pressOnLink = true
+                return
+            }
             sharedMouseEvent(with: event)
             return
         }
@@ -2922,6 +2933,8 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     }
     
     var didSelectionDrag: Bool = false
+    /// AgentDE patch 10: the current press landed on a link, so its drag and release stay out of the app too.
+    private var pressOnLink = false
     
     open override func mouseUp(with event: NSEvent) {
         defer {
@@ -2935,9 +2948,11 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         updateHoverLink(at: hit, commandOverride: commandActive || event.modifierFlags.contains(.command))
         if !didSelectionDrag,
            let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)) {
+            pressOnLink = false
             terminalDelegate?.requestOpenLink(source: self, link: result.link, params: result.params)
             return
         }
+        if pressOnLink { pressOnLink = false; return }
         if allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonRelease() {
             sharedMouseEvent(with: event)
             return
@@ -2993,6 +3008,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         let displayBuffer = terminal.displayBuffer
         let mouseHit = calculateMouseHit(with: event)
         let hit = mouseHit.grid
+        if pressOnLink { return }
         if allowMouseReporting && !shiftBypassesMouseReporting(for: event) {
             if terminal.mouseMode.sendButtonTracking() {
                 let flags = encodeMouseEvent(with: event)
@@ -3331,9 +3347,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
             queueMetalDisplay()
             return
         }
-        if caretView.superview == nil {
-            addSubview(caretView)
-        }
+        setCaretVisible(true)   // AgentDE patch 11
     }
 
     open func hideCursor(source: Terminal) {
@@ -3341,9 +3355,20 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
             queueMetalDisplay()
             return
         }
-        caretView.removeFromSuperview()
+        setCaretVisible(false)   // AgentDE patch 11
     }
-    
+
+    /// AgentDE patch 11: the caret stays a subview, and showing or hiding it toggles `isHidden`. Removing and
+    /// re-adding it ran Auto Layout bookkeeping on every redraw of a full-screen program (which hides the cursor
+    /// while it draws), and with many terminals open that stalled the main thread for seconds. Under Metal the
+    /// renderer draws the cursor and keeps this view hidden.
+    func setCaretVisible(_ visible: Bool) {
+        guard let caretView else { return }
+        if caretView.superview != self { addSubview(caretView) }
+        if useMetalRenderer { return }
+        if caretView.isHidden == visible { caretView.isHidden = !visible }
+    }
+
     open func cursorStyleChanged (source: Terminal, newStyle: CursorStyle) {
         caretView.style = newStyle
         updateCaretView()
